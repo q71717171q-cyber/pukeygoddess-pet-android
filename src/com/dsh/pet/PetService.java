@@ -106,13 +106,31 @@ public class PetService extends Service implements PetView.Host, SensorEventList
             ch.enableVibration(false);
             nm.createNotificationChannel(ch);
         }
+
+        android.app.PendingIntent shakePi = android.app.PendingIntent.getService(this, 2,
+                new Intent(this, PetService.class).setAction(ACTION_SHAKE),
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+        android.app.PendingIntent setPi = android.app.PendingIntent.getActivity(this, 3,
+                new Intent(this, MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+        android.app.PendingIntent stopPi = android.app.PendingIntent.getService(this, 1,
+                new Intent(this, PetService.class).setAction(ACTION_STOP),
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, CH_ID)
                 : new Notification.Builder(this);
-        b.setContentTitle("桌宠樊醺儿在爬")
-                .setContentText("点通知栏可以关掉她")
+        b.setContentTitle("桌宠梵醺儿在爬")
+                .setContentText("摇一下 / 设置 / 收起")
                 .setSmallIcon(android.R.drawable.ic_menu_compass)
-                .setOngoing(true);
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setStyle(new Notification.BigTextStyle().bigText(
+                        "她在屏幕边上爬。\n【摇一下】把她晃下来\u3000【设置】打开设置页\u3000【收起】放她走"))
+                .addAction(android.R.drawable.ic_menu_compass, "摇一下", shakePi)
+                .addAction(android.R.drawable.ic_menu_manage, "设置", setPi)
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "收起", stopPi);
         return b.build();
     }
 
