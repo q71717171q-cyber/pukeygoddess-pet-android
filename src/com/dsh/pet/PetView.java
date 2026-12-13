@@ -49,6 +49,9 @@ public class PetView extends View implements Runnable {
     /** 爬行时的动画（大头照太显眼）按这个系数缩小，交互动画保持正常大小 */
     private final Map<String, Float> clipScale = new LinkedHashMap<>();
     private final java.util.Set<String> crawlClips = new java.util.HashSet<>();
+    private final Map<String, Bitmap> scaledSheets = new LinkedHashMap<>();   // 按当前 scale 预缩过的雪碧图
+    private float scaledFor = -1f;                                            // 缓存对应的缩放值
+    private float drawW, drawH;                                               // 当前帧绘制尺寸（缓存，别每帧算）
     private final Host host;
 
     private Clip cur;
@@ -68,6 +71,7 @@ public class PetView extends View implements Runnable {
     private int dir = 1;
     private int rot;                 // 0 / 90 / 180 / 270
     private float posX, posY;        // 窗口在屏幕上的位置
+    private int lastWinX = Integer.MIN_VALUE, lastWinY = Integer.MIN_VALUE;
 
     private boolean crawling, dragging, falling;
     private float vy;
@@ -173,6 +177,8 @@ public class PetView extends View implements Runnable {
         looping = loop;
         finished = false;
         afterClip = null;
+        drawW = clipW(cur);
+        drawH = clipH(cur);
         fitWindowTo(cur);
     }
 
@@ -184,10 +190,33 @@ public class PetView extends View implements Runnable {
     }
 
     /** 当前动画在屏幕上的像素尺寸（未旋转）。 */
-    private float[] clipPx(Clip c) {
+    private float clipW(Clip c) {
         Float kk = clipScale.get(c.id);
         float k = (kk == null) ? 1f : kk;
-        return new float[]{ c.fw * k * scale, c.fh * k * scale };
+        return c.fw * k * scale;
+    }
+
+    private float clipH(Clip c) {
+        Float kk = clipScale.get(c.id);
+        float k = (kk == null) ? 1f : kk;
+        return c.fh * k * scale;
+    }
+
+    /** 取按当前缩放预缩好的雪碧图，避免每帧做双线性采样。 */
+    private Bitmap sheetFor(Clip c) {
+        if (scale != scaledFor) { scaledSheets.clear(); scaledFor = scale; }
+        Bitmap b = scaledSheets.get(c.id);
+        if (b != null) return b;
+        float k = (clipScale.get(c.id) == null) ? 1f : clipScale.get(c.id);
+        int w = Math.max(1, Math.round(c.sheet.getWidth() * scale * k));
+        int h = Math.max(1, Math.round(c.sheet.getHeight() * scale * k));
+        try {
+            b = Bitmap.createScaledBitmap(c.sheet, w, h, true);
+            scaledSheets.put(c.id, b);
+        } catch (Throwable t) {
+            b = c.sheet;
+        }
+        return b;
     }
 
     /** 按「当前动画 + 当前朝向」把窗口调成精灵本身的尺寸（侧边时宽高互换）。 */
@@ -195,10 +224,10 @@ public class PetView extends View implements Runnable {
         if (c == null || scale <= 0) return;
         // 爬行态（idle/jump/shake）共用同一个窗口尺寸：切来切去也不动窗口，观感才顺
         Clip sized = (crawlClips.contains(c.id) && clips.containsKey("idle")) ? clips.get("idle") : c;
-        float[] px = clipPx(sized);
+        float rw = clipW(sized), rh = clipH(sized);
         boolean sideways = (rot == 90 || rot == 270);
-        int w = Math.max(1, Math.round(sideways ? px[1] : px[0]));
-        int h = Math.max(1, Math.round(sideways ? px[0] : px[1]));
+        int w = Math.max(1, Math.round(sideways ? rh : rw));
+        int h = Math.max(1, Math.round(sideways ? rw : rh));
         if (w == winW && h == winH) return;
         winW = w;
         winH = h;
@@ -386,7 +415,12 @@ public class PetView extends View implements Runnable {
         }
         posX = x;
         posY = y;
-        host.moveWindow(Math.round(x), Math.round(y));
+        int ix = Math.round(x), iy = Math.round(y);
+        if (ix != lastWinX || iy != lastWinY) {      // 像素没变就不惊动系统
+            lastWinX = ix;
+            lastWinY = iy;
+            host.moveWindow(ix, iy);
+        }
     }
 
     /** 朝向变化时把窗口宽高换过来（精灵转 90° 后宽高互换）。 */
@@ -395,10 +429,10 @@ public class PetView extends View implements Runnable {
         rot = newRot;
         Clip ref = sizeRef();
         if (ref == null) return;
-        float[] px = clipPx(ref);
+        float rw = clipW(ref), rh = clipH(ref);
         boolean sideways = (rot == 90 || rot == 270);
-        int w = Math.max(1, Math.round(sideways ? px[1] : px[0]));
-        int h = Math.max(1, Math.round(sideways ? px[0] : px[1]));
+        int w = Math.max(1, Math.round(sideways ? rh : rw));
+        int h = Math.max(1, Math.round(sideways ? rw : rh));
         if (w != winW || h != winH) {
             winW = w;
             winH = h;
@@ -427,9 +461,17 @@ public class PetView extends View implements Runnable {
         float top = vh - dh;
         dstRect.set(left, top, left + dw, top + dh);
 
+        Bitmap sheet = sheetFor(cur);
+        if (sheet.getWidth() != cur.sheet.getWidth() || sheet.getHeight() != cur.sheet.getHeight()) {
+            // 预缩图：源矩形按同样比例换算
+            float sx = (float) sheet.getWidth() / cur.sheet.getWidth();
+            float sy = (float) sheet.getHeight() / cur.sheet.getHeight();
+            srcRect.set(Math.round(srcRect.left * sx), Math.round(srcRect.top * sy),
+                    Math.round(srcRect.right * sx), Math.round(srcRect.bottom * sy));
+        }
         canvas.save();
         canvas.rotate(rot, vw / 2f, vh / 2f);
-        canvas.drawBitmap(cur.sheet, srcRect, dstRect, paint);
+        canvas.drawBitmap(sheet, srcRect, dstRect, paint);
         canvas.restore();
     }
 

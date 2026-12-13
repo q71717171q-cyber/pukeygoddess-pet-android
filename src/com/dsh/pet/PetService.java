@@ -112,6 +112,7 @@ public class PetService extends Service implements PetView.Host {
     @Override
     public void moveWindow(int x, int y) {
         if (lp == null) return;
+        if (lp.x == x && lp.y == y) return;      // 没变就不重建布局
         int w = lp.width > 0 ? lp.width : pet.winW();
         int h = lp.height > 0 ? lp.height : pet.winH();
         lp.x = Math.max(-w / 3, Math.min(screenW - w / 2, x));
