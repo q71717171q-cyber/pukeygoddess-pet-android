@@ -30,6 +30,7 @@ public class PetService extends Service implements PetView.Host, SensorEventList
     private WindowManager.LayoutParams lp;
     private int screenW, screenH;
     private SensorManager sensors;
+    private boolean exiting;
     private long lastShakeAt;
     private int shakeCount;
 
@@ -53,10 +54,12 @@ public class PetService extends Service implements PetView.Host, SensorEventList
             sp.edit().putFloat("scale", scale).apply();
         }
         float speed = sp.getFloat("speed", 120f);
+        float cut = sp.getFloat("cut", 0f);
 
         pet = new PetView(this, this);
         pet.setWidthFraction(scale);
         pet.setSpeed(speed);
+        pet.setCut(cut);
         pet.load();
 
         root = new FrameLayout(this);
@@ -105,8 +108,15 @@ public class PetService extends Service implements PetView.Host, SensorEventList
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
-            stopSelf();
+        if (intent != null && ACTION_STOP.equals(intent.getAction()) && !exiting) {
+            exiting = true;
+            if (pet != null) {
+                pet.playExit(new Runnable() {          // 先播退场动画，再真正退出
+                    public void run() { stopSelf(); }
+                });
+            } else {
+                stopSelf();
+            }
         }
         return START_STICKY;
     }

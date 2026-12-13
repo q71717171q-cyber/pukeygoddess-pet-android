@@ -92,6 +92,10 @@ public class PetView extends View implements Runnable {
     private float wormPhase;
     private long wormUntil, nextWormCheck;
 
+    // ── 底部裁切（偷瞄） / 退场 ──
+    private float cut = 0f;          // 0~0.6，爬行时把下半个身子藏到边外
+    private boolean exiting;
+
     // ── 眩晕星星 ──
     private long dizzyUntil;
     private final android.graphics.Path starPath = new android.graphics.Path();
@@ -179,6 +183,31 @@ public class PetView extends View implements Runnable {
 
     public void setWidthFraction(float f) {
         widthFraction = Math.max(0.05f, Math.min(0.45f, f));
+    }
+
+    /** 0~0.6：爬行时裁掉下半身的比例（偷瞄模式） */
+    public void setCut(float c) {
+        cut = Math.max(0f, Math.min(0.6f, c));
+    }
+
+    /** 播退场动画，播完回调（用于收起来） */
+    public void playExit(final Runnable after) {
+        exiting = true;
+        crawling = false;
+        dragging = false;
+        falling = false;
+        spin = 0;
+        removeCallbacks(bounce);
+        removeCallbacks(resumeCrawl);
+        if (!clips.containsKey("shutdown")) {
+            if (after != null) after.run();
+            return;
+        }
+        play("shutdown", false);
+        afterClip = after;
+        postDelayed(new Runnable() {
+            public void run() { if (after != null) after.run(); }
+        }, clips.get("shutdown").totalMs() + 800);
     }
 
     public void setSpeed(float sp) {
@@ -612,6 +641,11 @@ public class PetView extends View implements Runnable {
             float sy = (float) sheet.getHeight() / cur.sheet.getHeight();
             srcRect.set(Math.round(srcRect.left * sx), Math.round(srcRect.top * sy),
                     Math.round(srcRect.right * sx), Math.round(srcRect.bottom * sy));
+        }
+        float sink = 0f;
+        if (cut > 0 && crawlClips.contains(cur.id)) {
+            sink = cut * drawH;      // 只对爬行态生效，交互时完整露出
+            dstRect.offset(0, sink);
         }
         canvas.save();
         canvas.rotate(rot + spin, vw / 2f, vh / 2f);

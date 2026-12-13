@@ -21,7 +21,7 @@ import android.widget.Toast;
 public class MainActivity extends Activity {
 
     private SharedPreferences sp;
-    private TextView sizeLabel, speedLabel;
+    private TextView sizeLabel, speedLabel, cutLabel;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -62,6 +62,14 @@ public class MainActivity extends Activity {
         speed.setProgress(Math.round(sp.getFloat("speed", 120f) - 20f));
         root.addView(speed, new LinearLayout.LayoutParams(-1, -2));
 
+        cutLabel = new TextView(this);
+        cutLabel.setTextSize(14);
+        root.addView(cutLabel, new LinearLayout.LayoutParams(-1, -2));
+        SeekBar cut = new SeekBar(this);
+        cut.setMax(60);                        // 0 ~ 60%
+        cut.setProgress(Math.round(sp.getFloat("cut", 0f) * 100));
+        root.addView(cut, new LinearLayout.LayoutParams(-1, -2));
+
         Button go = new Button(this);
         go.setText("让她出来");
         go.setOnClickListener(new View.OnClickListener() {
@@ -82,7 +90,10 @@ public class MainActivity extends Activity {
         stop.setText("收起来");
         stop.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                stopService(new Intent(MainActivity.this, PetService.class));
+                // 走 ACTION_STOP 才会播退场动画
+                Intent i = new Intent(MainActivity.this, PetService.class);
+                i.setAction(PetService.ACTION_STOP);
+                startService(i);
             }
         });
         root.addView(stop, new LinearLayout.LayoutParams(-1, -2));
@@ -115,6 +126,17 @@ public class MainActivity extends Activity {
             public void onStopTrackingTouch(SeekBar sb) { }
         });
 
+        cut.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar sb, int p, boolean u) {
+                float f = p / 100f;
+                sp.edit().putFloat("cut", f).apply();
+                cutLabel.setText(cutText(f));
+            }
+            public void onStartTrackingTouch(SeekBar sb) { }
+            public void onStopTrackingTouch(SeekBar sb) { }
+        });
+        cutLabel.setText(cutText(sp.getFloat("cut", 0f)));
+
         sizeLabel.setText(String.format("大小：角色约占屏幕宽度 %.0f%%", sp.getFloat("scale", 0.16f) * 100));
         speedLabel.setText(String.format("爬行速度：%.0f px/s", sp.getFloat("speed", 120f)));
 
@@ -135,6 +157,11 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             Toast.makeText(this, "去设置里手动开启悬浮窗权限", Toast.LENGTH_LONG).show();
         }
+    }
+
+    private String cutText(float f) {
+        if (f < 0.02f) return "偷瞄模式：关（整个人都露出来）";
+        return String.format("偷瞄模式：裁掉下半身 %.0f%%（越大人越藏）", f * 100);
     }
 
     private int dp(float v) {
