@@ -532,6 +532,24 @@ public class PetView extends View implements Runnable {
         return super.onTouchEvent(e);
     }
 
+    /** 摇一摇手机 → 把她从边上晃下来 */
+    public void shakeOff() {
+        if (!crawling || dragging || falling) return;
+        removeCallbacks(bounce);
+        removeCallbacks(resumeCrawl);
+        crawling = false;
+        rot = 0;
+        playRandomOf("shake_3", "shake_1", "thirsty");
+        postDelayed(new Runnable() {
+            public void run() {
+                if (!dragging && !falling) {
+                    falling = true;
+                    vy = 700f;           // 被晃下来的初速度
+                }
+            }
+        }, 160);
+    }
+
     private void onTap() {
         if (!crawling || dragging || falling) return;
         removeCallbacks(bounce);

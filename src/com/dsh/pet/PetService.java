@@ -1,6 +1,10 @@
 package com.dsh.pet;
 
 import android.app.Notification;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
@@ -15,7 +19,7 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 
 /** 前台服务 + 悬浮窗宿主。 */
-public class PetService extends Service implements PetView.Host {
+public class PetService extends Service implements PetView.Host, SensorEventListener {
 
     public static final String ACTION_STOP = "com.dsh.pet.STOP";
     private static final String CH_ID = "pet";
@@ -25,6 +29,9 @@ public class PetService extends Service implements PetView.Host {
     private PetView pet;
     private WindowManager.LayoutParams lp;
     private int screenW, screenH;
+    private SensorManager sensors;
+    private long lastShakeAt;
+    private int shakeCount;
 
     @Override
     public IBinder onBind(Intent intent) { return null; }
@@ -70,6 +77,13 @@ public class PetService extends Service implements PetView.Host {
         wm.addView(root, lp);
 
         pet.start();
+
+        // 摇一摇：加速度传感器（不需要权限）
+        sensors = (SensorManager) getSystemService(SENSOR_SERVICE);
+        if (sensors != null) {
+            Sensor acc = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            if (acc != null) sensors.registerListener(this, acc, SensorManager.SENSOR_DELAY_GAME);
+        }
     }
 
     private Notification buildNotification() {
@@ -98,7 +112,30 @@ public class PetService extends Service implements PetView.Host {
     }
 
     @Override
+    public void onSensorChanged(SensorEvent e) {
+        if (e.sensor.getType() != Sensor.TYPE_ACCELEROMETER) return;
+        float x = e.values[0], y = e.values[1], z = e.values[2];
+        double g = Math.sqrt(x * x + y * y + z * z);
+        double swing = Math.abs(g - 9.81);
+        if (swing < 13) return;                    // 正常走动、放桌上都到不了这个值
+        long now = System.currentTimeMillis();
+        if (now - lastShakeAt > 600) shakeCount = 0;   // 两次晃动之间的窗口
+        lastShakeAt = now;
+        shakeCount++;
+        if (shakeCount >= 2 && pet != null) {          // 连续晃两下才算，防误触
+            shakeCount = 0;
+            pet.shakeOff();
+        }
+    }
+
+    @Override
+    public void onAccuracyChanged(Sensor sensor, int accuracy) { }
+
+    @Override
     public void onDestroy() {
+        if (sensors != null) {
+            try { sensors.unregisterListener(this); } catch (Exception ignored) { }
+        }
         try {
             if (root != null && root.getParent() != null) wm.removeView(root);
         } catch (Exception ignored) { }
