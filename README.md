@@ -1,6 +1,6 @@
 # pukeygoddess-pet-android
 
-《酒鬼女神的酒诡》女主角 **樊醺儿** 的安卓桌宠，贴在**屏幕四条边**上绕圈爬。
+《酒鬼女神的酒诡》女主角 **梵醺儿** 的安卓桌宠，贴在**屏幕四条边**上绕圈爬。
 
 这是 [NagasakiS0y0/pukeygoddess-pet](https://github.com/NagasakiS0y0/pukeygoddess-pet)（.NET 10 WPF，Windows）的 **Android 重写版**，
 不是原项目的编译产物 —— WPF 和 Win32/DWM 在安卓上不存在，所以界面与系统交互层全部重写，**素材与帧表沿用原作**。
@@ -16,7 +16,7 @@
 
 ## 安装
 
-1. 下载 Release 里的 `桌宠樊醺儿.apk`
+1. 下载 Release 里的 `桌宠梵醺儿.apk`
 2. 安装（允许一次“未知来源”）
 3. 打开 App → 点「打开「显示在其他应用上层」权限」→ 允许
 4. 回到 App → 点「让她出来」
@@ -40,7 +40,7 @@
 mkdir -p lib && cp /path/to/android.jar lib/
 
 bash build.sh
-# → 桌宠樊醺儿.apk
+# → 桌宠梵醺儿.apk
 ```
 
 打包流程：`aapt2 compile/link` 编资源 → `javac` 编 Java → `d8` 生成 dex →
@@ -72,7 +72,7 @@ build.sh
 ## 素材与版权
 
 - **代码**：MIT（本仓库）
-- **角色与图像素材**：来自 [pukeygoddess-pet](https://github.com/NagasakiS0y0/pukeygoddess-pet)，角色「樊醺儿」版权归游戏《酒鬼女神的酒诡》及其权利方所有。
+- **角色与图像素材**：来自 [pukeygoddess-pet](https://github.com/NagasakiS0y0/pukeygoddess-pet)，角色「梵醺儿」版权归游戏《酒鬼女神的酒诡》及其权利方所有。
   本项目仅作个人桌面装饰用途，请勿用于商业分发。如权利人要求，会移除相关素材。
 
 ## 致谢

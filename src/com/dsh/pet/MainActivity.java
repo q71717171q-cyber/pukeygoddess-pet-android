@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
         root.setGravity(Gravity.CENTER_HORIZONTAL);
 
         TextView title = new TextView(this);
-        title.setText("桌宠樊醺儿");
+        title.setText("桌宠梵醺儿");
         title.setTextSize(22);
         title.setGravity(Gravity.CENTER);
         root.addView(title, new LinearLayout.LayoutParams(-1, -2));
@@ -97,6 +97,13 @@ public class MainActivity extends Activity {
             }
         });
         root.addView(stop, new LinearLayout.LayoutParams(-1, -2));
+
+        Button bg = new Button(this);
+        bg.setText("允许后台运行（防止被清理）");
+        bg.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { requestIgnoreBattery(); }
+        });
+        root.addView(bg, new LinearLayout.LayoutParams(-1, -2));
 
         Button perm = new Button(this);
         perm.setText("打开「显示在其他应用上层」权限");
@@ -162,6 +169,30 @@ public class MainActivity extends Activity {
     private String cutText(float f) {
         if (f < 0.02f) return "偷瞄模式：关（整个人都露出来）";
         return String.format("偷瞄模式：裁掉下半身 %.0f%%（越大人越藏）", f * 100);
+    }
+
+    /** 申请「忽略电池优化」，让划掉任务/息屏后不容易被杀 */
+    private void requestIgnoreBattery() {
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+        if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) {
+            Toast.makeText(this, "已经是允许后台运行的状态了", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName())));
+            return;
+        } catch (Exception ignored) { }
+        try {
+            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            return;
+        } catch (Exception ignored) { }
+        try {   // 再退一步：应用详情页，手动找「电池」/「后台运行」
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Exception e) {
+            Toast.makeText(this, "请到设置里手动允许后台运行", Toast.LENGTH_LONG).show();
+        }
     }
 
     private int dp(float v) {
