@@ -1,0 +1,442 @@
+package com.dsh.pet;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.view.MotionEvent;
+import android.view.View;
+
+import org.json.JSONObject;
+
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+
+/**
+ * 樊醺儿桌宠本体：
+ *   - 沿屏幕四周连续爬行（周长参数 s，顺时针映射到四条边）
+ *   - 点击互动：想喝酒 / 敬酒 / 共饮
+ *   - 按住拖动：跟着手指走，松手后掉落，落地弹一下继续爬
+ *
+ * 屏幕坐标约定：s 是沿周长走的距离，dir = ±1 决定方向。
+ *   [0, Lb)          底边，从左往右       rot = 0
+ *   [Lb, Lb+Lr)      右边，从下往上       rot = 90
+ *   [Lb+Lr, Lb+Lr+Lb) 顶边，从右往左      rot = 180
+ *   其余              左边，从上往下       rot = 270
+ */
+public class PetView extends View implements Runnable {
+
+    public interface Host {
+        void moveWindow(int x, int y);
+        int screenW();
+        int screenH();
+        void requestExit();
+    }
+
+    private final Map<String, Clip> clips = new LinkedHashMap<>();
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Rect srcRect = new Rect();
+    private final RectF dstRect = new RectF();
+    private final Random rnd = new Random();
+    private final Host host;
+
+    private Clip cur;
+    private int frame;
+    private long frameAccMs;
+
+    /** 播放完非循环动画后要干的事 */
+    private Runnable onClipEnd;
+    private boolean looping;
+
+    // 窗口尺寸（未旋转）
+    int winW, winH;
+    private float scale = 1f;
+    private float heightFraction = 0.18f;   // 角色高度占屏幕高度的比例
+    private float speed = 120f;   // px/s
+
+    // 当前位置
+    private float s;            // 周长参数
+    private int dir = 1;        // +1 顺时针
+    private boolean crawling = true;
+    private boolean dragging;
+    private boolean falling;
+    private float vy;
+    private float downRawX, downRawY, dragOffX, dragOffY;
+    private float lastRawX, lastRawY;
+    private long lastMoveMs;
+    private float flingVy;
+
+    private long lastTickNs;
+    private boolean started;
+
+    public PetView(Context ctx, Host host) {
+        super(ctx);
+        this.host = host;
+        setLayerType(LAYER_TYPE_HARDWARE, null);
+        paint.setFilterBitmap(true);
+    }
+
+    // ────────────────────────────── 资源 ──────────────────────────────
+
+    /** 读 assets/clips.json + 雪碧图，算出窗口尺寸。 */
+    public void load() {
+        try {
+            InputStream in = getContext().getAssets().open("clips.json");
+            byte[] buf = new byte[in.available()];
+            //noinspection ResultOfMethodCallIgnored
+            in.read(buf);
+            in.close();
+            JSONObject root = new JSONObject(new String(buf, "UTF-8"));
+            List<String> ids = new ArrayList<>();
+            for (java.util.Iterator<String> it = root.keys(); it.hasNext(); ) ids.add(it.next());
+
+            int maxW = 1, maxH = 1;
+            for (String id : ids) {
+                JSONObject o = root.getJSONObject(id);
+                int fw = o.getInt("frameWidth");
+                int fh = o.getInt("frameHeight");
+                int cols = Math.max(1, o.getInt("cols"));
+                int count = o.getInt("frameCount");
+                org.json.JSONArray da = o.optJSONArray("durationsMs");
+                int[] dur = new int[count];
+                for (int i = 0; i < count; i++) {
+                    dur[i] = (da != null && i < da.length()) ? da.getInt(i) : 100;
+                }
+                Clip c = new Clip(id, fw, fh, cols, count, dur);
+                try {
+                    InputStream pi = getContext().getAssets().open("clips/" + id + ".png");
+                    c.sheet = BitmapFactory.decodeStream(pi);
+                    pi.close();
+                } catch (Exception e) {
+                    continue;
+                }
+                if (c.sheet == null) continue;
+                clips.put(id, c);
+                maxW = Math.max(maxW, fw);
+                maxH = Math.max(maxH, fh);
+            }
+            // 先把比例换算成像素缩放：角色（最高帧）占屏幕高度的 heightFraction
+            scale = (host.screenH() * heightFraction) / Math.max(1, maxH);
+            scale = Math.max(0.15f, Math.min(2.0f, scale));
+            winW = Math.round(maxW * scale);
+            winH = Math.round(maxH * scale);
+        } catch (Exception e) {
+            // 没有素材就直接退出，别留个透明窗口
+            host.requestExit();
+        }
+    }
+
+    public void setHeightFraction(float f) {
+        heightFraction = Math.max(0.08f, Math.min(0.40f, f));
+    }
+
+    public void setSpeed(float sp) {
+        speed = Math.max(20f, Math.min(600f, sp));
+    }
+
+    public int winW() { return winW; }
+    public int winH() { return winH; }
+
+    // ────────────────────────────── 动画 ──────────────────────────────
+
+    private void play(String id, boolean loop, Runnable end) {
+        Clip c = clips.get(id);
+        if (c == null) { if (end != null) end.run(); return; }
+        // 同一段动画重复触发时从头放
+        cur = c;
+        frame = 0;
+        frameAccMs = 0;
+        looping = loop;
+        onClipEnd = end;
+    }
+
+    private void advance(long dtMs) {
+        if (cur == null) return;
+        frameAccMs += dtMs;
+        while (cur != null && frameAccMs >= cur.dur[frame]) {
+            frameAccMs -= cur.dur[frame];
+            frame++;
+            if (frame >= cur.count) {
+                if (looping) {
+                    frame = 0;
+                } else {
+                    frame = cur.count - 1;
+                    cur = null;
+                    Runnable r = onClipEnd;
+                    onClipEnd = null;
+                    if (r != null) r.run();
+                    break;
+                }
+            }
+        }
+    }
+
+    // ────────────────────────────── 主循环 ──────────────────────────────
+
+    public void start() {
+        if (started) return;
+        started = true;
+        lastTickNs = System.nanoTime();
+        if (winW <= 0) load();
+        winW = Math.round(winW * 1f);
+        // 起点：底边中间，面向右
+        layoutWindow();
+        s = Math.max(0, (host.screenW() - winW) / 2f);
+        place(s);
+        play("startup", false, new Runnable() {
+            public void run() {
+                startCrawl();
+            }
+        });
+        postOnAnimation(this);
+    }
+
+    private void startCrawl() {
+        crawling = true;
+        dragging = false;
+        falling = false;
+        vy = 0;
+        playPick("shake_1", "shake_2", "shake_3");
+        // 走路时用 thirst 之外的静态帧：这里用 jump 的第一帧当"站立"，间歇蹦一下
+        stand();
+        scheduleIdleBounce();
+    }
+
+    private void stand() {
+        playHold("toast_3", 0);   // toast_3 的第一帧是小站立像
+    }
+
+    /** 停在第 i 帧（不推进）。 */
+    private void playHold(String id, int idx) {
+        Clip c = clips.get(id);
+        if (c == null) return;
+        cur = c;
+        frame = Math.max(0, Math.min(c.count - 1, idx));
+        frameAccMs = 0;
+        looping = false;
+        onClipEnd = null;
+    }
+
+    private void playPick(String... ids) {
+        List<String> ok = new ArrayList<>();
+        for (String i : ids) if (clips.containsKey(i)) ok.add(i);
+        if (ok.isEmpty()) return;
+        play(ok.get(rnd.nextInt(ok.size())), false, null);
+    }
+
+    private final Runnable idleBounce = new Runnable() {
+        public void run() {
+            if (!crawling || dragging || falling) return;
+            playPick("jump_1", "jump_2");
+            postDelayed(this, 4000 + rnd.nextInt(4000));
+        }
+    };
+
+    private void scheduleIdleBounce() {
+        removeCallbacks(idleBounce);
+        postDelayed(idleBounce, 5000 + rnd.nextInt(5000));
+    }
+
+    @Override
+    public void run() {
+        long now = System.nanoTime();
+        long dt = Math.min(64, (now - lastTickNs) / 1_000_000L);
+        lastTickNs = now;
+
+        if (crawling && !dragging) {
+            advance(dt);
+            if (cur == null) stand();   // 动画播完就回到站立帧
+            moveAlongEdge(dt / 1000f);
+        } else if (falling) {
+            advance(dt);
+            vy += 2600f * (dt / 1000f);
+            float y = curY();
+            y += vy * (dt / 1000f);
+            if (y + winH >= host.screenH()) {
+                y = host.screenH() - winH;
+                falling = false;
+                vy = 0;
+                host.moveWindow(Math.round(curX()), Math.round(y));
+                // 落地：弹一下再继续爬
+                s = Math.max(0, Math.min(perimeterBottom(), curX()));
+                playPick("shake_1", "shake_2", "shake_3");
+                postDelayed(new Runnable() {
+                    public void run() {
+                        startCrawl();
+                    }
+                }, 550);
+            } else {
+                host.moveWindow(Math.round(curX()), Math.round(y));
+            }
+        } else {
+            advance(dt);
+        }
+
+        invalidate();
+        postOnAnimation(this);
+    }
+
+    // ────────────────────────────── 位置 ──────────────────────────────
+
+    private float perimeterBottom() { return Math.max(1, host.screenW() - winW); }
+    private float perimeterSide() { return Math.max(1, host.screenH() - winH); }
+    private float perimeter() { return 2f * (perimeterBottom() + perimeterSide()); }
+
+    private void moveAlongEdge(float dtSec) {
+        s += dir * speed * dtSec;
+        float p = perimeter();
+        while (s < 0) s += p;
+        while (s >= p) s -= p;
+        place(s);
+    }
+
+    /** 周长参数 → 窗口坐标 + 旋转。 */
+    private void place(float s) {
+        float lb = perimeterBottom(), lr = perimeterSide();
+        float x, y;
+        int rot;
+        float v = s;
+        if (v < lb) {
+            x = v; y = host.screenH() - winH; rot = 0;
+        } else if ((v -= lb) < lr) {
+            x = host.screenW() - winW; y = host.screenH() - winH - v; rot = 90;
+        } else if ((v -= lr) < lb) {
+            x = lb - v; y = 0; rot = 180;
+        } else {
+            v -= lb;
+            x = 0; y = v; rot = 270;
+        }
+        this.rot = rot;
+        host.moveWindow(Math.round(x), Math.round(y));
+    }
+
+    private int rot;
+
+    /** 窗口的左上角（用 view 当前实际位置） */
+    private float curX() {
+        android.view.ViewParent p = getParent();
+        if (p instanceof View) return ((View) p).getX();
+        return dragX;
+    }
+
+    private float curY() {
+        android.view.ViewParent p = getParent();
+        if (p instanceof View) return ((View) p).getY();
+        return dragY;
+    }
+
+    private float dragX, dragY;
+
+    // ────────────────────────────── 绘制 ──────────────────────────────
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        if (cur == null || cur.sheet == null) return;
+        cur.frameRect(frame, srcRect);
+
+        float dw = cur.fw * scale;
+        float dh = cur.fh * scale;
+        float left = (winW - dw) / 2f;
+        float top = winH - dh;
+        dstRect.set(left, top, left + dw, top + dh);
+
+        canvas.save();
+        canvas.rotate(rot, winW / 2f, winH / 2f);
+        canvas.drawBitmap(cur.sheet, srcRect, dstRect, paint);
+        canvas.restore();
+    }
+
+    /** 换尺寸后重建窗口 */
+    private void layoutWindow() {
+        if (winW <= 0) load();
+    }
+
+    // ────────────────────────────── 触摸 ──────────────────────────────
+
+    private void startDrag(float rx, float ry) {
+        dragging = true;
+        crawling = false;
+        falling = false;
+        vy = 0;
+        dragX = curX();
+        dragY = curY();
+        // 不旋转，立正
+        rot = 0;
+        dragOffX = rx - dragX;
+        dragOffY = ry - dragY;
+        playPick("thirsty");
+        invalidate();
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        float rx = e.getRawX(), ry = e.getRawY();
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                downRawX = lastRawX = rx;
+                downRawY = lastRawY = ry;
+                lastMoveMs = System.currentTimeMillis();
+                flingVy = 0;
+                return true;
+
+            case MotionEvent.ACTION_MOVE: {
+                if (!dragging) {
+                    float dist = (float) Math.hypot(rx - downRawX, ry - downRawY);
+                    if (dist > dp(12)) {
+                        startDrag(rx, ry);
+                    }
+                }
+                if (dragging) {
+                    long now = System.currentTimeMillis();
+                    long dt = Math.max(1, now - lastMoveMs);
+                    flingVy = (ry - lastRawY) / (dt / 1000f);
+                    lastRawX = rx; lastRawY = ry; lastMoveMs = now;
+                    dragX = rx - dragOffX;
+                    dragY = ry - dragOffY;
+                    host.moveWindow(Math.round(dragX), Math.round(dragY));
+                }
+                return true;
+            }
+
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL: {
+                if (dragging) {
+                    dragging = false;
+                    falling = true;
+                    vy = Math.max(0, Math.min(4000, flingVy));
+                    dragX = curX();
+                    dragY = curY();
+                } else {
+                    onTap();
+                }
+                return true;
+            }
+        }
+        return super.onTouchEvent(e);
+    }
+
+    private void onTap() {
+        if (!crawling) return;
+        removeCallbacks(idleBounce);
+        crawling = false;
+        playPick("drink_1_happy", "drink_2_happy", "drink_3_happy", "toast_1", "toast_2", "thirsty");
+        postDelayed(new Runnable() {
+            public void run() {
+                if (!crawling && !dragging && !falling) {
+                    startCrawl();
+                }
+            }
+        }, 2600);
+    }
+
+    private int dp(float v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+}

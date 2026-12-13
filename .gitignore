@@ -1,0 +1,6 @@
+build/
+lib/android.jar
+*.apk
+*.idsig
+*.jks
+.gradle/
