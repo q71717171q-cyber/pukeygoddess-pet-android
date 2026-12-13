@@ -105,6 +105,7 @@ public class PetView extends View implements Runnable {
     private float downRawX, downRawY, dragOffX, dragOffY, lastRawX, lastRawY;
     private long lastMoveMs;
     private float flingVy, flingVx;
+    private android.view.VelocityTracker vt;   // 甩出速度用系统采样，比手算稳
 
     private long lastTickNs;
     private boolean started;
@@ -734,6 +735,10 @@ public class PetView extends View implements Runnable {
                 lastRawY = ry;
                 lastMoveMs = System.currentTimeMillis();
                 flingVy = 0;
+                flingVx = 0;
+                if (vt != null) vt.recycle();
+                vt = android.view.VelocityTracker.obtain();
+                vt.addMovement(e);
                 return true;
 
             case MotionEvent.ACTION_MOVE: {
@@ -750,6 +755,7 @@ public class PetView extends View implements Runnable {
                         playRandomOf("thirsty", "shake_1");
                     }
                 }
+                if (vt != null) vt.addMovement(e);
                 if (dragging) {
                     long nowMs = System.currentTimeMillis();
                     long d = Math.max(1, nowMs - lastMoveMs);
@@ -770,9 +776,19 @@ public class PetView extends View implements Runnable {
                 if (dragging) {
                     dragging = false;
                     falling = true;
-                    vy = Math.max(0, Math.min(4000, flingVy));
-                    vx = Math.max(-2200, Math.min(2200, flingVx));
-                    spinV = Math.max(-500, Math.min(500, flingVx * 0.12f));
+                    float upVx = flingVx, upVy = flingVy;
+                    if (vt != null) {
+                        vt.addMovement(e);
+                        vt.computeCurrentVelocity(1000, 12000f);
+                        upVx = vt.getXVelocity();
+                        upVy = vt.getYVelocity();
+                        vt.recycle();
+                        vt = null;
+                    }
+                    // 甩出去：横向保留原方向，纵向以系统采样为准（向上扔也能飞起来）
+                    vx = Math.max(-2600, Math.min(2600, upVx));
+                    vy = Math.max(-2600, Math.min(4000, upVy));
+                    spinV = Math.max(-620, Math.min(620, upVx * 0.14f));
                     removeCallbacks(bounce);
                 } else {
                     onTap();
