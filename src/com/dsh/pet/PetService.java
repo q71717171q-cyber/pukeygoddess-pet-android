@@ -121,6 +121,26 @@ public class PetService extends Service implements PetView.Host, SensorEventList
         return START_STICKY;
     }
 
+    /** 从最近任务里划掉时，也先播完退场动画再走 */
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        if (!exiting) {
+            exiting = true;
+            if (pet != null) {
+                pet.playExit(new Runnable() {
+                    public void run() { stopSelf(); }
+                });
+            } else {
+                stopSelf();
+            }
+            // 保险：系统可能很快就回收进程，最多等 4.5 秒
+            new android.os.Handler(getMainLooper()).postDelayed(new Runnable() {
+                public void run() { stopSelf(); }
+            }, 4500);
+        }
+        super.onTaskRemoved(rootIntent);
+    }
+
     @Override
     public void onSensorChanged(SensorEvent e) {
         if (e.sensor.getType() != Sensor.TYPE_ACCELEROMETER) return;
