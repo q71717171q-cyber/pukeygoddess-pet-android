@@ -117,8 +117,10 @@ public class PetView extends View implements Runnable {
             }
             scale = (host.screenH() * heightFraction) / Math.max(1, maxH);
             scale = Math.max(0.08f, Math.min(2.0f, scale));
-            winW = Math.max(1, Math.round(maxW * scale));
-            winH = Math.max(1, Math.round(maxH * scale));
+            // 窗口取正方形：旋转 90° 后雪碧图不会被裁掉，脚也正好贴住边
+            int side = Math.max(maxW, maxH);
+            winW = Math.max(1, Math.round(side * scale));
+            winH = winW;
         } catch (Exception e) {
             host.requestExit();
         }
@@ -296,10 +298,10 @@ public class PetView extends View implements Runnable {
 
     private static int rotForEdge(int edge) {
         switch (edge) {
-            case 0: return 0;
-            case 1: return 90;
-            case 2: return 180;
-            default: return 270;
+            case 0: return 0;      // 底边：正立
+            case 1: return 270;    // 右边：脚朝右，头朝左
+            case 2: return 180;    // 顶边：倒挂
+            default: return 90;    // 左边：脚朝左，头朝右
         }
     }
 
@@ -310,12 +312,12 @@ public class PetView extends View implements Runnable {
         if (v < lb) {
             x = v; y = host.screenH() - winH; rot = 0;
         } else if ((v -= lb) < lr) {
-            x = host.screenW() - winW; y = host.screenH() - winH - v; rot = 90;
+            x = host.screenW() - winW; y = host.screenH() - winH - v; rot = 270;
         } else if ((v -= lr) < lb) {
             x = lb - v; y = 0; rot = 180;
         } else {
             v -= lb;
-            x = 0; y = v; rot = 270;
+            x = 0; y = v; rot = 90;
         }
         posX = x;
         posY = y;
