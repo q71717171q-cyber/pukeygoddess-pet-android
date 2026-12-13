@@ -76,6 +76,26 @@ public class PetView extends View implements Runnable {
     private boolean crawling, dragging, falling;
     private float vx, vy;            // 掉落时的水平/垂直速度
     private float spin, spinV;       // 掉落时额外旋转（翻滚感）
+
+    // ── 想喝酒 / 三阶段 ──
+    private boolean wantDrink;
+    private int cupsToday;
+    private String cupsDay = "";
+    private long nextThirstAt;
+
+    // ── 随机调头 / 随机速度 ──
+    private float speedMul = 1f;
+    private long nextDirChange, nextSpeedChange;
+
+    // ── 蠕动模式 ──
+    private boolean worm;
+    private float wormPhase;
+    private long wormUntil, nextWormCheck;
+
+    // ── 眩晕星星 ──
+    private long dizzyUntil;
+    private final android.graphics.Path starPath = new android.graphics.Path();
+    private final android.graphics.Paint starPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
     private float downRawX, downRawY, dragOffX, dragOffY, lastRawX, lastRawY;
     private long lastMoveMs;
     private float flingVy, flingVx;
@@ -141,6 +161,7 @@ public class PetView extends View implements Runnable {
             clipScale.put("startup", 1.1f);
             clipScale.put("shutdown", 1.1f);
 
+            loadCups();
             scale = (host.screenW() * widthFraction) / Math.max(1, maxW);
             scale = Math.max(0.08f, Math.min(2.0f, scale));
             // 窗口取正方形，边长按「帧尺寸 × 该动画系数」的最大值算：
@@ -309,7 +330,21 @@ public class PetView extends View implements Runnable {
         dragging = false;
         falling = false;
         vy = 0;
+        vx = 0;
+        spin = 0;
+        spinV = 0;
         rot = rotForEdge(edge);
+
+        long nowMs = System.currentTimeMillis();
+        if (nextThirstAt == 0) nextThirstAt = nowMs + thirstDelay();
+        if (nextDirChange == 0) nextDirChange = nowMs + 6000 + rnd.nextInt(6000);
+        if (nextSpeedChange == 0) nextSpeedChange = nowMs + 8000 + rnd.nextInt(8000);
+        if (nextWormCheck == 0) nextWormCheck = nowMs + 12000 + rnd.nextInt(12000);
+
+        if (wantDrink) {
+            play("thirsty", true);      // 想喝酒：原地蹦着等她被点
+            return;
+        }
         if (!clips.containsKey("idle")) {
             playRandomOf("toast_3", "startup");
         } else {
@@ -318,9 +353,100 @@ public class PetView extends View implements Runnable {
         scheduleBounce();
     }
 
+    // ───────────── 想喝酒 / 三阶段共饮 ─────────────
+
+    private long thirstDelay() {
+        return 180_000L + rnd.nextInt(180_000);      // 3~6 分钟
+    }
+
+    private void enterThirst() {
+        if (wantDrink || dragging || falling) return;
+        wantDrink = true;
+        crawling = false;
+        removeCallbacks(bounce);
+        play("thirsty", true);
+    }
+
+    private void drinkNow() {
+        wantDrink = false;
+        cupsToday++;
+        saveCups();
+        int stage = cupsToday <= 3 ? 1 : (cupsToday <= 6 ? 2 : 3);
+        String id = "drink_" + stage + "_" + (rnd.nextInt(100) < 65 ? "happy" : "sad");
+        removeCallbacks(resumeCrawl);
+        if (!playRandomOf(id, "drink_1_happy")) {
+            startCrawl();
+            return;
+        }
+        afterClip = resumeCrawl;
+        postDelayed(resumeCrawl, cur.totalMs() + 1500);
+        nextThirstAt = System.currentTimeMillis() + thirstDelay();
+    }
+
+    private void loadCups() {
+        android.content.SharedPreferences sp = getContext().getSharedPreferences("pet", 0);
+        cupsToday = sp.getInt("cups", 0);
+        cupsDay = sp.getString("cups_day", "");
+        String today = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                .format(new java.util.Date());
+        if (!today.equals(cupsDay)) {       // 跨天清零
+            cupsToday = 0;
+            cupsDay = today;
+            sp.edit().putInt("cups", 0).putString("cups_day", today).apply();
+        }
+    }
+
+    private void saveCups() {
+        String today = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                .format(new java.util.Date());
+        getContext().getSharedPreferences("pet", 0).edit()
+                .putInt("cups", cupsToday).putString("cups_day", today).apply();
+        cupsDay = today;
+    }
+
+    /** 随机调头、随机速度、蠕动模式、想喝酒计时 */
+    private void tickTimers() {
+        long now = System.currentTimeMillis();
+
+        if (!wantDrink && now >= nextThirstAt) {
+            enterThirst();
+            nextThirstAt = now + thirstDelay();
+            return;
+        }
+
+        if (now >= nextDirChange) {
+            if (rnd.nextInt(100) < 30) dir = -dir;          // 偶尔掉头
+            nextDirChange = now + 6000 + rnd.nextInt(9000);
+        }
+
+        if (now >= nextSpeedChange) {
+            speedMul = 0.55f + rnd.nextFloat() * 0.9f;     // 速度慢慢变
+            nextSpeedChange = now + 8000 + rnd.nextInt(12000);
+        }
+
+        if (now >= nextWormCheck) {
+            worm = !worm;
+            wormPhase = 0;
+            wormUntil = now + (worm ? 4000 + rnd.nextInt(4000) : 12000 + rnd.nextInt(12000));
+            nextWormCheck = wormUntil;
+        }
+        if (worm && now > wormUntil) worm = false;
+    }
+
+    /** 当前实际速度（叠加随机倍率 / 蠕动） */
+    private float effSpeed() {
+        float sp = speed * speedMul;
+        if (worm) {
+            wormPhase += 0.012f;
+            float pulse = (float) Math.max(0, Math.sin(wormPhase));
+            sp *= 0.12f + 0.88f * pulse * pulse;           // 一拱一拱，幅度平滑
+        }
+        return sp;
+    }
+
     private final Runnable bounce = new Runnable() {
         public void run() {
-            if (crawling && !dragging && !falling) {
+            if (crawling && !dragging && !falling && !wantDrink) {
                 playRandomOf("jump_1", "jump_2", "shake_1", "shake_2");
                 postDelayed(new Runnable() {
                     public void run() {
@@ -371,6 +497,7 @@ public class PetView extends View implements Runnable {
                     rot = 0;
                     t = clamp(posX, 0, perimeterBottom());
                     playRandomOf("shake_1", "shake_2", "shake_3");
+                    dizzyUntil = System.currentTimeMillis() + 1600;   // 眩晕星星
                     afterClip = resumeCrawl;
                     postDelayed(resumeCrawl, 1200);
                 }
@@ -379,7 +506,8 @@ public class PetView extends View implements Runnable {
             advance(dt);
         } else if (crawling && !dragging) {
             advance(dt);
-            t += dir * speed * (dt / 1000f);
+            tickTimers();
+            t += dir * effSpeed() * (dt / 1000f);
             // 走到拐角：换边（窗口宽高可能随朝向互换，所以每次都用新的边长判断）
             int guard = 0;
             while (guard++ < 8) {
@@ -489,6 +617,46 @@ public class PetView extends View implements Runnable {
         canvas.rotate(rot + spin, vw / 2f, vh / 2f);
         canvas.drawBitmap(sheet, srcRect, dstRect, paint);
         canvas.restore();
+
+        drawDizzyStars(canvas, vw, vh);
+    }
+
+    /** 摔下来之后脑袋周围转的小星星 */
+    private void drawDizzyStars(Canvas canvas, int vw, int vh) {
+        long left = dizzyUntil - System.currentTimeMillis();
+        if (left <= 0) return;
+        float progress = 1f - left / 1600f;              // 0→1
+        float alpha = left > 400 ? 1f : left / 400f;      // 最后 0.4 秒淡出
+        float cx = vw / 2f;
+        float cy = vh / 2f;
+        float rx = vw * 0.32f;
+        float ry = vh * 0.10f;
+        float size = Math.max(8f, vw * 0.055f);
+        starPaint.setStyle(android.graphics.Paint.Style.FILL);
+        starPaint.setColor(0xFFFFD54F);
+        starPaint.setAlpha((int) (255 * alpha));
+        int n = 3;
+        for (int i = 0; i < n; i++) {
+            double a = progress * Math.PI * 4 + i * (2 * Math.PI / n);
+            float x = (float) (cx + Math.cos(a) * rx);
+            float y = (float) (cy + Math.sin(a) * ry - vh * 0.28f);
+            float sz = size * (0.75f + 0.25f * (float) Math.sin(a * 2));
+            canvas.save();
+            canvas.translate(x, y);
+            canvas.rotate((float) Math.toDegrees(a));
+            starPath.reset();
+            for (int k = 0; k < 10; k++) {
+                double ang = -Math.PI / 2 + k * Math.PI / 5;
+                float r = (k % 2 == 0) ? sz : sz * 0.42f;
+                float px = (float) (Math.cos(ang) * r);
+                float py = (float) (Math.sin(ang) * r);
+                if (k == 0) starPath.moveTo(px, py);
+                else starPath.lineTo(px, py);
+            }
+            starPath.close();
+            canvas.drawPath(starPath, starPaint);
+            canvas.restore();
+        }
     }
 
     // ───────────── 触摸 ─────────────
@@ -575,7 +743,12 @@ public class PetView extends View implements Runnable {
     }
 
     private void onTap() {
-        if (!crawling || dragging || falling) return;
+        if (dragging || falling) return;
+        if (wantDrink) {                 // 想喝酒的时候点她 = 共饮
+            drinkNow();
+            return;
+        }
+        if (!crawling) return;
         removeCallbacks(bounce);
         removeCallbacks(resumeCrawl);
         crawling = false;
