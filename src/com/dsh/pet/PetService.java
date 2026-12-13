@@ -264,7 +264,12 @@ public class PetService extends Service implements PetView.Host, SensorEventList
         }
         String pkg = currentForegroundPackage();
         boolean video = false;
-        if (pkg != null && !pkg.equals(getPackageName())) {
+        if (pkg == null) {
+            // 查不到就认为不在视频里，别把她一直藏起来
+            if (hiddenForVideo) { hiddenForVideo = false; root.setVisibility(View.VISIBLE); }
+            return;
+        }
+        if (!pkg.equals(getPackageName())) {
             String low = pkg.toLowerCase();
             for (String hint : VIDEO_HINTS) {
                 if (low.contains(hint)) { video = true; break; }
@@ -282,7 +287,7 @@ public class PetService extends Service implements PetView.Host, SensorEventList
                     (android.app.usage.UsageStatsManager) getSystemService(USAGE_STATS_SERVICE);
             if (usm == null) return null;
             long now = System.currentTimeMillis();
-            android.app.usage.UsageEvents ev = usm.queryEvents(now - 8000, now);
+            android.app.usage.UsageEvents ev = usm.queryEvents(now - 15000, now);
             android.app.usage.UsageEvents.Event e = new android.app.usage.UsageEvents.Event();
             String last = null;
             while (ev != null && ev.hasNextEvent()) {
@@ -291,7 +296,19 @@ public class PetService extends Service implements PetView.Host, SensorEventList
                     last = e.getPackageName();
                 }
             }
-            return last;
+            if (last != null) return last;
+            // 事件拿不到（部分 ROM 不记 MOVE_TO_FOREGROUND）→ 用最近使用记录兜底
+            java.util.List<android.app.usage.UsageStats> list =
+                    usm.queryUsageStats(android.app.usage.UsageStatsManager.INTERVAL_DAILY, now - 60000, now);
+            if (list != null) {
+                long best = -1;
+                String bestPkg = null;
+                for (android.app.usage.UsageStats us : list) {
+                    if (us.getLastTimeUsed() > best) { best = us.getLastTimeUsed(); bestPkg = us.getPackageName(); }
+                }
+                return bestPkg;
+            }
+            return null;
         } catch (Throwable t) {
             return null;
         }
