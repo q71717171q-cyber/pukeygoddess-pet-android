@@ -48,6 +48,7 @@ public class PetView extends View implements Runnable {
     private final Random rnd = new Random();
     /** 爬行时的动画（大头照太显眼）按这个系数缩小，交互动画保持正常大小 */
     private final Map<String, Float> clipScale = new LinkedHashMap<>();
+    private final java.util.Set<String> crawlClips = new java.util.HashSet<>();
     private final Host host;
 
     private Clip cur;
@@ -122,8 +123,10 @@ public class PetView extends View implements Runnable {
                 maxH = Math.max(maxH, fh);
             }
             // 爬行：大头照太抢眼 → 缩小
-            for (String id : new String[]{"idle", "jump_1", "jump_2", "shake_1", "shake_2", "shake_3"})
+            for (String id : new String[]{"idle", "jump_1", "jump_2", "shake_1", "shake_2", "shake_3"}) {
                 clipScale.put(id, 0.62f);
+                crawlClips.add(id);
+            }
             // 交互：这些是全身立绘，按 1.55 放大才跟爬行的大头观感接近
             for (String id : new String[]{"thirsty", "toast_1", "toast_2", "toast_3",
                     "drink_1_happy", "drink_1_sad", "drink_2_happy", "drink_2_sad",
@@ -173,6 +176,13 @@ public class PetView extends View implements Runnable {
         fitWindowTo(cur);
     }
 
+    /** 窗口尺寸参考哪段动画：爬行态统一用 idle（最大），其它用自己的尺寸。 */
+    private Clip sizeRef() {
+        if (cur == null) return null;
+        if (crawlClips.contains(cur.id) && clips.containsKey("idle")) return clips.get("idle");
+        return cur;
+    }
+
     /** 当前动画在屏幕上的像素尺寸（未旋转）。 */
     private float[] clipPx(Clip c) {
         Float kk = clipScale.get(c.id);
@@ -183,7 +193,9 @@ public class PetView extends View implements Runnable {
     /** 按「当前动画 + 当前朝向」把窗口调成精灵本身的尺寸（侧边时宽高互换）。 */
     private void fitWindowTo(Clip c) {
         if (c == null || scale <= 0) return;
-        float[] px = clipPx(c);
+        // 爬行态（idle/jump/shake）共用同一个窗口尺寸：切来切去也不动窗口，观感才顺
+        Clip sized = (crawlClips.contains(c.id) && clips.containsKey("idle")) ? clips.get("idle") : c;
+        float[] px = clipPx(sized);
         boolean sideways = (rot == 90 || rot == 270);
         int w = Math.max(1, Math.round(sideways ? px[1] : px[0]));
         int h = Math.max(1, Math.round(sideways ? px[0] : px[1]));
@@ -381,8 +393,9 @@ public class PetView extends View implements Runnable {
     private void applyRotation(int newRot) {
         if (newRot == rot) return;
         rot = newRot;
-        if (cur == null) return;
-        float[] px = clipPx(cur);
+        Clip ref = sizeRef();
+        if (ref == null) return;
+        float[] px = clipPx(ref);
         boolean sideways = (rot == 90 || rot == 270);
         int w = Math.max(1, Math.round(sideways ? px[1] : px[0]));
         int h = Math.max(1, Math.round(sideways ? px[0] : px[1]));
