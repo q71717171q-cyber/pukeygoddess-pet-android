@@ -92,10 +92,16 @@ public class PetService extends Service implements PetView.Host, SensorEventList
         wm.getDefaultDisplay().getRealMetrics(dm);
         screenW = dm.widthPixels;
         screenH = dm.heightPixels;
+        log("service created");
+    }
+
+    /** 真正把宠物挂到屏幕上；只有「让她出来」才会走这里 */
+    private void ensureStarted() {
+        if (pet != null) return;
 
         SharedPreferences sp = getSharedPreferences("pet", MODE_PRIVATE);
-        float scale = sp.getFloat("scale", 0.16f);   // 相对屏幕宽度
-        if (scale < 0.10f) {           // 1.1 之前是按高度存的（常见 0.08），升级后自动抬到 16%
+        float scale = sp.getFloat("scale", 0.16f);
+        if (scale < 0.10f) {
             scale = 0.16f;
             sp.edit().putFloat("scale", scale).apply();
         }
@@ -126,9 +132,8 @@ public class PetService extends Service implements PetView.Host, SensorEventList
         wm.addView(root, lp);
 
         pet.start();
-        log("service start");
+        log("service start (pet shown)");
 
-        // 摇一摇：加速度传感器（不需要权限）
         sensors = (SensorManager) getSystemService(SENSOR_SERVICE);
         if (sensors != null) {
             Sensor acc = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
@@ -155,6 +160,19 @@ public class PetService extends Service implements PetView.Host, SensorEventList
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        String action = intent != null ? intent.getAction() : null;
+
+        // 「收起」但宠物还没出来：什么都不做，直接结束（别再播一遍退场）
+        if ((ACTION_STOP.equals(action) || ACTION_TASK_SWIPED.equals(action)) && pet == null) {
+            log("stop ignored: pet not shown");
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        // 正常启动
+        if (action == null) {
+            ensureStarted();
+        }
+
         if (intent != null && ACTION_TASK_SWIPED.equals(intent.getAction()) && !exiting) {
             log("ACTION_TASK_SWIPED");
             exiting = true;
