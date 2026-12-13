@@ -130,13 +130,13 @@ public class PetService extends Service implements PetView.Host, SensorEventList
             if (pet != null) {
                 pet.playExit(new Runnable() {
                     public void run() { stopSelf(); }
-                }, true);
+                });
             } else {
                 stopSelf();
             }
             new android.os.Handler(getMainLooper()).postDelayed(new Runnable() {
                 public void run() { stopSelf(); }
-            }, 2500);
+            }, 5000);
         }
         if (intent != null && ACTION_STOP.equals(intent.getAction()) && !exiting) {
             exiting = true;
@@ -159,14 +159,14 @@ public class PetService extends Service implements PetView.Host, SensorEventList
             if (pet != null) {
                 pet.playExit(new Runnable() {
                     public void run() { stopSelf(); }
-                }, true);                 // 划掉任务：2 倍速赶在进程被杀前播完
+                });                       // 正常速度播退场
             } else {
                 stopSelf();
             }
             // 保险：系统可能很快就回收进程，最多等 2.5 秒
             new android.os.Handler(getMainLooper()).postDelayed(new Runnable() {
                 public void run() { stopSelf(); }
-            }, 2500);
+            }, 5000);
         }
         super.onTaskRemoved(rootIntent);
     }
