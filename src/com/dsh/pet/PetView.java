@@ -62,7 +62,8 @@ public class PetView extends View implements Runnable {
     private float widthFraction = 0.16f;   // 角色宽度占屏幕宽度的比例
     private float speed = 120f;
 
-    private float s;                 // 周长参数
+    private int edge = 0;            // 当前所在的边：0 底 1 右 2 顶 3 左
+    private float t;                 // 沿这条边的偏移（像素）
     private int dir = 1;
     private int rot;                 // 0 / 90 / 180 / 270
     private float posX, posY;        // 窗口在屏幕上的位置
@@ -194,10 +195,7 @@ public class PetView extends View implements Runnable {
             host.moveWindow(Math.round(posX), Math.round(posY));   // 拖动中别把人拽回边缘
             return;
         }
-        if (crawling && !falling) {
-            s = clamp(s, 0, perimeter());
-        }
-        place(s);
+        place();
     }
 
     private void playOnce(String id, long fallbackMs, Runnable after) {
@@ -248,9 +246,10 @@ public class PetView extends View implements Runnable {
         if (started) return;
         started = true;
         if (winW <= 1) load();
-        s = Math.max(0, (host.screenW() - winW) / 2f);
+        edge = 0;
+        t = Math.max(0, (host.screenW() - winW) / 2f);
         rot = 0;
-        place(s);
+        place();
         lastTickNs = System.nanoTime();
         long ms = clips.containsKey("startup") ? clips.get("startup").totalMs() : 0;
         if (clips.containsKey("startup")) {
@@ -268,7 +267,7 @@ public class PetView extends View implements Runnable {
         dragging = false;
         falling = false;
         vy = 0;
-        rot = rotForEdge(currentEdge());
+        rot = rotForEdge(edge);
         if (!clips.containsKey("idle")) {
             playRandomOf("toast_3", "startup");
         } else {
@@ -310,9 +309,10 @@ public class PetView extends View implements Runnable {
                 posY = bottom;
                 vy = 0;
                 falling = false;
+                edge = 0;
                 rot = 0;
+                t = clamp(posX, 0, perimeterBottom());
                 host.moveWindow(Math.round(posX), Math.round(posY));
-                s = clamp(posX, 0, perimeterBottom());
                 playRandomOf("shake_1", "shake_2", "shake_3");
                 afterClip = resumeCrawl;
                 postDelayed(resumeCrawl, 1200);
@@ -322,11 +322,17 @@ public class PetView extends View implements Runnable {
             advance(dt);
         } else if (crawling && !dragging) {
             advance(dt);
-            s += dir * speed * (dt / 1000f);
-            float p = perimeter();
-            while (s < 0) s += p;
-            while (s >= p) s -= p;
-            place(s);
+            t += dir * speed * (dt / 1000f);
+            // 走到拐角：换边（窗口宽高可能随朝向互换，所以每次都用新的边长判断）
+            int guard = 0;
+            while (guard++ < 8) {
+                applyRotation(rotForEdge(edge));
+                float len = edgeLen();
+                if (t >= 0 && t < len) break;
+                if (t >= len) { t -= len; edge = (edge + 1) % 4; }
+                else { t += len; edge = (edge + 3) % 4; }
+            }
+            place();
         } else {
             advance(dt);
         }
@@ -339,16 +345,9 @@ public class PetView extends View implements Runnable {
 
     private float perimeterBottom() { return Math.max(1, host.screenW() - winW); }
     private float perimeterSide() { return Math.max(1, host.screenH() - winH); }
-    private float perimeter() { return 2f * (perimeterBottom() + perimeterSide()); }
 
-    private int currentEdge() {
-        float lb = perimeterBottom(), lr = perimeterSide();
-        float v = s;
-        if (v < lb) return 0;
-        if ((v -= lb) < lr) return 1;
-        if ((v -= lr) < lb) return 2;
-        return 3;
-    }
+    /** 当前这条边的长度 */
+    private float edgeLen() { return (edge == 0 || edge == 2) ? perimeterBottom() : perimeterSide(); }
 
     private static int rotForEdge(int edge) {
         switch (edge) {
@@ -359,44 +358,39 @@ public class PetView extends View implements Runnable {
         }
     }
 
-    private void place(float sp) {
+    /** 按 edge + t 把窗口摆到位；朝向变了先把窗口宽高换过来。 */
+    private void place() {
         if (dragging) return;
+        applyRotation(rotForEdge(edge));
+
+        t = clamp(t, 0, edgeLen());
         float lb = perimeterBottom(), lr = perimeterSide();
-        float v = sp;
-        int newRot;
-        if (v < lb) newRot = 0;
-        else if ((v -= lb) < lr) newRot = 270;
-        else if ((v -= lr) < lb) newRot = 180;
-        else newRot = 90;
-
-        // 朝向变了 → 窗口宽高要互换，先调窗口再用新尺寸算坐标
-        if (newRot != rot) {
-            rot = newRot;
-            if (cur != null) {
-                float[] px = clipPx(cur);
-                boolean sideways = (rot == 90 || rot == 270);
-                int w = Math.max(1, Math.round(sideways ? px[1] : px[0]));
-                int h = Math.max(1, Math.round(sideways ? px[0] : px[1]));
-                if (w != winW || h != winH) {
-                    winW = w; winH = h;
-                    host.resizeWindow(w, h);
-                }
-            }
-        }
-
         float x, y;
-        if (rot == 0) {
-            x = v; y = host.screenH() - winH;
-        } else if (rot == 270) {
-            x = host.screenW() - winW; y = host.screenH() - winH - v;
-        } else if (rot == 180) {
-            x = lb - v; y = 0;
-        } else {
-            x = 0; y = v;
+        switch (edge) {
+            case 0:  x = t;             y = host.screenH() - winH; break;   // 底边：左→右
+            case 1:  x = host.screenW() - winW; y = lr - t;        break;   // 右边：下→上
+            case 2:  x = lb - t;        y = 0;                     break;   // 顶边：右→左
+            default: x = 0;             y = t;                     break;   // 左边：上→下
         }
         posX = x;
         posY = y;
         host.moveWindow(Math.round(x), Math.round(y));
+    }
+
+    /** 朝向变化时把窗口宽高换过来（精灵转 90° 后宽高互换）。 */
+    private void applyRotation(int newRot) {
+        if (newRot == rot) return;
+        rot = newRot;
+        if (cur == null) return;
+        float[] px = clipPx(cur);
+        boolean sideways = (rot == 90 || rot == 270);
+        int w = Math.max(1, Math.round(sideways ? px[1] : px[0]));
+        int h = Math.max(1, Math.round(sideways ? px[0] : px[1]));
+        if (w != winW || h != winH) {
+            winW = w;
+            winH = h;
+            host.resizeWindow(w, h);
+        }
     }
 
     private static float clamp(float v, float lo, float hi) {
