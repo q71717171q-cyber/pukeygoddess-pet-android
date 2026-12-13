@@ -26,7 +26,7 @@ public class PetService extends Service implements PetView.Host, SensorEventList
     public static final String ACTION_APPLY = "com.dsh.pet.APPLY";       // 设置实时生效
     public static final String ACTION_SHAKE = "com.dsh.pet.SHAKE";       // 通知栏：摇一下
     public static final String ACTION_SETTINGS = "com.dsh.pet.SETTINGS"; // 通知栏：设置
-    private static final String CH_ID = "pet";
+    private static final String CH_ID = "pet_v2";     // 换 ID 才能改重要性（旧的 MIN 看不到按钮）
 
     private WindowManager wm;
     private FrameLayout root;
@@ -100,8 +100,10 @@ public class PetService extends Service implements PetView.Host, SensorEventList
     private Notification buildNotification() {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel ch = new NotificationChannel(CH_ID, "桌宠", NotificationManager.IMPORTANCE_MIN);
+            NotificationChannel ch = new NotificationChannel(CH_ID, "桌宠", NotificationManager.IMPORTANCE_LOW);
             ch.setShowBadge(false);
+            ch.setSound(null, null);
+            ch.enableVibration(false);
             nm.createNotificationChannel(ch);
         }
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
