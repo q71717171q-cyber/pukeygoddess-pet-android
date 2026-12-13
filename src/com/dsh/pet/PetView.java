@@ -136,12 +136,12 @@ public class PetView extends View implements Runnable {
             scale = Math.max(0.08f, Math.min(2.0f, scale));
             // 窗口取正方形，边长按「帧尺寸 × 该动画系数」的最大值算：
             // 旋转 90° 后不会被裁，脚也正好贴住边
-            // 初始窗口按「爬行态」算小一点，切到交互动画时再动态放大
+            // 初始窗口：爬行态、底边朝上，尺寸就是精灵本身的大小
             Clip base = clips.containsKey("idle") ? clips.get("idle") : clips.values().iterator().next();
             Float bk = clipScale.get(base.id);
             float bscale = (bk == null) ? 1f : bk;
-            winW = Math.max(1, Math.round(Math.max(base.fw, base.fh) * bscale * scale));
-            winH = winW;
+            winW = Math.max(1, Math.round(base.fw * bscale * scale));
+            winH = Math.max(1, Math.round(base.fh * bscale * scale));
         } catch (Exception e) {
             host.requestExit();
         }
@@ -172,22 +172,32 @@ public class PetView extends View implements Runnable {
         fitWindowTo(cur);
     }
 
-    /** 按当前动画需要的显示尺寸调整悬浮窗，避免一直挂着一个超大透明窗口拦触控。 */
-    private void fitWindowTo(Clip c) {
-        if (c == null || scale <= 0) return;
+    /** 当前动画在屏幕上的像素尺寸（未旋转）。 */
+    private float[] clipPx(Clip c) {
         Float kk = clipScale.get(c.id);
         float k = (kk == null) ? 1f : kk;
-        int side = Math.max(1, Math.round(Math.max(c.fw, c.fh) * k * scale));
-        if (side == winW) return;
-        winW = side;
-        winH = side;
-        host.resizeWindow(side, side);
-        if (crawling && !dragging && !falling) {
-            s = clamp(s, 0, perimeter());
-            place(s);
-        } else {
-            host.moveWindow(Math.round(posX), Math.round(posY));
+        return new float[]{ c.fw * k * scale, c.fh * k * scale };
+    }
+
+    /** 按「当前动画 + 当前朝向」把窗口调成精灵本身的尺寸（侧边时宽高互换）。 */
+    private void fitWindowTo(Clip c) {
+        if (c == null || scale <= 0) return;
+        float[] px = clipPx(c);
+        boolean sideways = (rot == 90 || rot == 270);
+        int w = Math.max(1, Math.round(sideways ? px[1] : px[0]));
+        int h = Math.max(1, Math.round(sideways ? px[0] : px[1]));
+        if (w == winW && h == winH) return;
+        winW = w;
+        winH = h;
+        host.resizeWindow(w, h);
+        if (dragging) {
+            host.moveWindow(Math.round(posX), Math.round(posY));   // 拖动中别把人拽回边缘
+            return;
         }
+        if (crawling && !falling) {
+            s = clamp(s, 0, perimeter());
+        }
+        place(s);
     }
 
     private void playOnce(String id, long fallbackMs, Runnable after) {
@@ -350,18 +360,39 @@ public class PetView extends View implements Runnable {
     }
 
     private void place(float sp) {
+        if (dragging) return;
         float lb = perimeterBottom(), lr = perimeterSide();
         float v = sp;
+        int newRot;
+        if (v < lb) newRot = 0;
+        else if ((v -= lb) < lr) newRot = 270;
+        else if ((v -= lr) < lb) newRot = 180;
+        else newRot = 90;
+
+        // 朝向变了 → 窗口宽高要互换，先调窗口再用新尺寸算坐标
+        if (newRot != rot) {
+            rot = newRot;
+            if (cur != null) {
+                float[] px = clipPx(cur);
+                boolean sideways = (rot == 90 || rot == 270);
+                int w = Math.max(1, Math.round(sideways ? px[1] : px[0]));
+                int h = Math.max(1, Math.round(sideways ? px[0] : px[1]));
+                if (w != winW || h != winH) {
+                    winW = w; winH = h;
+                    host.resizeWindow(w, h);
+                }
+            }
+        }
+
         float x, y;
-        if (v < lb) {
-            x = v; y = host.screenH() - winH; rot = 0;
-        } else if ((v -= lb) < lr) {
-            x = host.screenW() - winW; y = host.screenH() - winH - v; rot = 270;
-        } else if ((v -= lr) < lb) {
-            x = lb - v; y = 0; rot = 180;
+        if (rot == 0) {
+            x = v; y = host.screenH() - winH;
+        } else if (rot == 270) {
+            x = host.screenW() - winW; y = host.screenH() - winH - v;
+        } else if (rot == 180) {
+            x = lb - v; y = 0;
         } else {
-            v -= lb;
-            x = 0; y = v; rot = 90;
+            x = 0; y = v;
         }
         posX = x;
         posY = y;
