@@ -576,8 +576,18 @@ public class PetView extends View implements Runnable {
                 applyRotation(rotForEdge(edge));
                 float len = edgeLen();
                 if (t >= 0 && t < len) break;
-                if (t >= len) { t -= len; edge = (edge + 1) % 4; }
-                else { t += len; edge = (edge + 3) % 4; }
+                if (t >= len) {
+                    // 正向越过终点：余量直接作为下一条边的 t（都是从拐角起算）
+                    t -= len;
+                    edge = (edge + 1) % 4;
+                } else {
+                    // 反向越过起点：要换到「上一条边」，而且 t 要从它的**末端**往回退
+                    // （之前直接 t += len，把当前边的长度套到上一条边上，所以顺时针会瞬移）
+                    edge = (edge + 3) % 4;
+                    applyRotation(rotForEdge(edge));
+                    float prevLen = edgeLen();
+                    t = prevLen + t;          // t 为负，等价于 prevLen - |t|
+                }
             }
             place();
         } else {
