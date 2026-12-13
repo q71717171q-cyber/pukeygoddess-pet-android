@@ -62,6 +62,7 @@ public class PetView extends View implements Runnable {
     private Runnable afterClip;        // 播完后立刻要做的事
 
     int winW = 1, winH = 1;
+    private int maxFrameW = 1, maxFrameH = 1;
     private float scale = 1f;
     private float widthFraction = 0.16f;   // 角色宽度占屏幕宽度的比例
     private float speed = 120f;
@@ -175,6 +176,8 @@ public class PetView extends View implements Runnable {
             Clip base = clips.containsKey("idle") ? clips.get("idle") : clips.values().iterator().next();
             Float bk = clipScale.get(base.id);
             float bscale = (bk == null) ? 1f : bk;
+            this.maxFrameW = maxW;
+            this.maxFrameH = maxH;
             winW = Math.max(1, Math.round(base.fw * bscale * scale));
             winH = Math.max(1, Math.round(base.fh * bscale * scale));
         } catch (Exception e) {
@@ -184,6 +187,21 @@ public class PetView extends View implements Runnable {
 
     public void setWidthFraction(float f) {
         widthFraction = Math.max(0.05f, Math.min(0.45f, f));
+    }
+
+    /** 设置实时生效：直接改尺寸，不用收起再放出 */
+    public void applyWidthFraction(float f) {
+        widthFraction = Math.max(0.05f, Math.min(0.45f, f));
+        if (maxFrameW <= 1) return;
+        scale = (host.screenW() * widthFraction) / Math.max(1, maxFrameW);
+        scale = Math.max(0.08f, Math.min(2.0f, scale));
+        scaledSheets.clear();          // 缩放变了，预缩缓存要重做
+        scaledFor = -1f;
+        if (cur != null) {
+            drawW = clipW(cur);
+            drawH = clipH(cur);
+            fitWindowTo(cur);
+        }
     }
 
     /** 0~0.6：爬行时裁掉下半身的比例（偷瞄模式） */

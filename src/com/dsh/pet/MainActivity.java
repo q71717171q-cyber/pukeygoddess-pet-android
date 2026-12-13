@@ -119,6 +119,7 @@ public class MainActivity extends Activity {
                 float f = 0.05f + p / 100f;
                 sp.edit().putFloat("scale", f).apply();
                 sizeLabel.setText(String.format("大小：角色约占屏幕宽度 %.0f%%", f * 100));
+                pushToService("scale", f);
             }
             public void onStartTrackingTouch(SeekBar sb) { }
             public void onStopTrackingTouch(SeekBar sb) { }
@@ -128,6 +129,7 @@ public class MainActivity extends Activity {
                 float f = 20f + p;
                 sp.edit().putFloat("speed", f).apply();
                 speedLabel.setText(String.format("爬行速度：%.0f px/s", f));
+                pushToService("speed", f);
             }
             public void onStartTrackingTouch(SeekBar sb) { }
             public void onStopTrackingTouch(SeekBar sb) { }
@@ -138,6 +140,7 @@ public class MainActivity extends Activity {
                 float f = p / 100f;
                 sp.edit().putFloat("cut", f).apply();
                 cutLabel.setText(cutText(f));
+                pushToService("cut", f);
             }
             public void onStartTrackingTouch(SeekBar sb) { }
             public void onStopTrackingTouch(SeekBar sb) { }
@@ -179,6 +182,16 @@ public class MainActivity extends Activity {
         }
     }
 
+
+    /** 设置实时下发到服务（不重启） */
+    private void pushToService(String key, float value) {
+        try {
+            Intent i = new Intent(this, PetService.class);
+            i.setAction(PetService.ACTION_APPLY);
+            i.putExtra(key, value);
+            startService(i);
+        } catch (Exception ignored) { }
+    }
     private String cutText(float f) {
         if (f < 0.02f) return "偷瞄模式：关（整个人都露出来）";
         return String.format("偷瞄模式：裁掉下半身 %.0f%%（越大人越藏）", f * 100);

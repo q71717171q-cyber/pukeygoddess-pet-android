@@ -23,6 +23,9 @@ public class PetService extends Service implements PetView.Host, SensorEventList
 
     public static final String ACTION_STOP = "com.dsh.pet.STOP";
     public static final String ACTION_TASK_SWIPED = "com.dsh.pet.TASK_SWIPED";
+    public static final String ACTION_APPLY = "com.dsh.pet.APPLY";       // 设置实时生效
+    public static final String ACTION_SHAKE = "com.dsh.pet.SHAKE";       // 通知栏：摇一下
+    public static final String ACTION_SETTINGS = "com.dsh.pet.SETTINGS"; // 通知栏：设置
     private static final String CH_ID = "pet";
 
     private WindowManager wm;
@@ -120,6 +123,26 @@ public class PetService extends Service implements PetView.Host, SensorEventList
             stopSelf();
             return START_NOT_STICKY;
         }
+        // 设置实时生效（服务没跑就直接忽略）
+        if (ACTION_APPLY.equals(action)) {
+            if (pet == null) { stopSelf(); return START_NOT_STICKY; }
+            if (intent.hasExtra("scale")) pet.applyWidthFraction(intent.getFloatExtra("scale", 0.16f));
+            if (intent.hasExtra("speed")) pet.setSpeed(intent.getFloatExtra("speed", 120f));
+            if (intent.hasExtra("cut")) pet.setCut(intent.getFloatExtra("cut", 0f));
+            return START_STICKY;
+        }
+        if (ACTION_SHAKE.equals(action)) {
+            if (pet != null) pet.shakeOff();
+            else stopSelf();
+            return START_STICKY;
+        }
+        if (ACTION_SETTINGS.equals(action)) {
+            Intent i = new Intent(this, MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            startActivity(i);
+            return START_STICKY;
+        }
+
         // 正常启动
         if (action == null) {
             ensureStarted();
