@@ -22,6 +22,7 @@ import android.widget.FrameLayout;
 public class PetService extends Service implements PetView.Host, SensorEventListener {
 
     public static final String ACTION_STOP = "com.dsh.pet.STOP";
+    public static final String ACTION_TASK_SWIPED = "com.dsh.pet.TASK_SWIPED";
     private static final String CH_ID = "pet";
 
     private WindowManager wm;
@@ -123,6 +124,20 @@ public class PetService extends Service implements PetView.Host, SensorEventList
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_TASK_SWIPED.equals(intent.getAction()) && !exiting) {
+            log("ACTION_TASK_SWIPED");
+            exiting = true;
+            if (pet != null) {
+                pet.playExit(new Runnable() {
+                    public void run() { log("exit anim done (swiped)"); stopSelf(); }
+                }, true);
+            } else {
+                stopSelf();
+            }
+            new android.os.Handler(getMainLooper()).postDelayed(new Runnable() {
+                public void run() { stopSelf(); }
+            }, 2500);
+        }
         if (intent != null && ACTION_STOP.equals(intent.getAction()) && !exiting) {
             exiting = true;
             if (pet != null) {

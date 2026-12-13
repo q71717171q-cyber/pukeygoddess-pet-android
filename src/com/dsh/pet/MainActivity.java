@@ -105,6 +105,13 @@ public class MainActivity extends Activity {
         });
         root.addView(bg, new LinearLayout.LayoutParams(-1, -2));
 
+        Button diag = new Button(this);
+        diag.setText("查看诊断日志");
+        diag.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showLog(); }
+        });
+        root.addView(diag, new LinearLayout.LayoutParams(-1, -2));
+
         Button perm = new Button(this);
         perm.setText("打开「显示在其他应用上层」权限");
         perm.setOnClickListener(new View.OnClickListener() {
@@ -153,6 +160,19 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 被从最近任务划掉时，Activity 会以 isFinishing()==false 销毁 —— 这里通知服务播退场 */
+    @Override
+    protected void onDestroy() {
+        try {
+            if (!isFinishing() && !isChangingConfigurations()) {
+                Intent i = new Intent(this, PetService.class);
+                i.setAction(PetService.ACTION_TASK_SWIPED);
+                startService(i);
+            }
+        } catch (Exception ignored) { }
+        super.onDestroy();
+    }
+
     private boolean canOverlay() {
         return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this);
     }
@@ -169,6 +189,39 @@ public class MainActivity extends Activity {
     private String cutText(float f) {
         if (f < 0.02f) return "偷瞄模式：关（整个人都露出来）";
         return String.format("偷瞄模式：裁掉下半身 %.0f%%（越大人越藏）", f * 100);
+    }
+
+    /** 把 pet.log 显示出来（方便截图反馈） */
+    private void showLog() {
+        StringBuilder sb = new StringBuilder();
+        try {
+            java.io.File f = new java.io.File(getExternalFilesDir(null), "pet.log");
+            if (!f.exists()) {
+                sb.append("还没有日志。\n先让她出来，再划掉一次试试。");
+            } else {
+                java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(f));
+                String line;
+                while ((line = r.readLine()) != null) sb.append(line).append('\n');
+                r.close();
+                if (sb.length() == 0) sb.append("日志是空的");
+            }
+        } catch (Exception e) {
+            sb.append("读日志失败：").append(e);
+        }
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        TextView tv = new TextView(this);
+        tv.setText(sb.toString());
+        tv.setTextSize(12);
+        tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tv.setTextIsSelectable(true);
+        int pad = dp(12);
+        tv.setPadding(pad, pad, pad, pad);
+        sv.addView(tv);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("诊断日志")
+                .setView(sv)
+                .setPositiveButton("好", null)
+                .show();
     }
 
     /** 申请「忽略电池优化」，让划掉任务/息屏后不容易被杀 */
