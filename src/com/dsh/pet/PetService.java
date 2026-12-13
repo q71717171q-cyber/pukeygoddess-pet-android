@@ -53,7 +53,7 @@ public class PetService extends Service implements PetView.Host {
         pet.load();
 
         root = new FrameLayout(this);
-        root.addView(pet, new FrameLayout.LayoutParams(pet.winW(), pet.winH()));
+        root.addView(pet, new FrameLayout.LayoutParams(-1, -1));
 
         lp = new WindowManager.LayoutParams(
                 pet.winW(), pet.winH(),
@@ -112,8 +112,20 @@ public class PetService extends Service implements PetView.Host {
     @Override
     public void moveWindow(int x, int y) {
         if (lp == null) return;
-        lp.x = Math.max(-pet.winW() / 3, Math.min(screenW - pet.winW() / 2, x));
-        lp.y = Math.max(-pet.winH() / 3, Math.min(screenH - pet.winH() / 2, y));
+        int w = lp.width > 0 ? lp.width : pet.winW();
+        int h = lp.height > 0 ? lp.height : pet.winH();
+        lp.x = Math.max(-w / 3, Math.min(screenW - w / 2, x));
+        lp.y = Math.max(-h / 3, Math.min(screenH - h / 2, y));
+        try {
+            wm.updateViewLayout(root, lp);
+        } catch (Exception ignored) { }
+    }
+
+    @Override
+    public void resizeWindow(int w, int h) {
+        if (lp == null || root == null) return;
+        lp.width = Math.max(1, w);
+        lp.height = Math.max(1, h);
         try {
             wm.updateViewLayout(root, lp);
         } catch (Exception ignored) { }
