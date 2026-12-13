@@ -74,6 +74,11 @@ public class PetView extends View implements Runnable {
     private float posX, posY;        // 窗口在屏幕上的位置
     private int lastWinX = Integer.MIN_VALUE, lastWinY = Integer.MIN_VALUE;
 
+    // 拐角平滑：换边时从旧位置滑到新位置，避免瞬间跳过去
+    private float lerpFromX, lerpFromY, lerpToX, lerpToY;
+    private long lerpStart, lerpDur;
+    private int lastPlacedEdge = -1;
+
     private boolean crawling, dragging, falling;
     private float vx, vy;            // 掉落时的水平/垂直速度
     private float spin, spinV;       // 掉落时额外旋转（翻滚感）
@@ -580,6 +585,7 @@ public class PetView extends View implements Runnable {
             advance(dt);
         }
 
+        tickLerp();
         invalidate();
         postOnAnimation(this);
     }
@@ -615,6 +621,24 @@ public class PetView extends View implements Runnable {
             case 2:  x = lb - t;        y = 0;                     break;   // 顶边：右→左
             default: x = 0;             y = t;                     break;   // 左边：上→下
         }
+        if (lastPlacedEdge != -1 && lastPlacedEdge != edge) {
+            // 换了条边：窗口宽高互换了，直接跳会瞬移 → 用 150ms 滑过去
+            lerpFromX = posX;
+            lerpFromY = posY;
+            lerpToX = x;
+            lerpToY = y;
+            lerpStart = System.nanoTime();
+            lerpDur = 150_000_000L;
+            lastPlacedEdge = edge;
+            return;                    // 这一帧不直接摆，交给 tickLerp
+        }
+        lastPlacedEdge = edge;
+        if (lerpDur > 0) {
+            lerpToX = x;               // 滑行中只更新终点，位置由 tickLerp 推
+            lerpToY = y;
+            return;
+        }
+
         posX = x;
         posY = y;
         int ix = Math.round(x), iy = Math.round(y);
@@ -640,6 +664,20 @@ public class PetView extends View implements Runnable {
             winH = h;
             host.resizeWindow(w, h);
         }
+    }
+
+    /** 换边时把窗口位置从旧点滑到新点 */
+    private void tickLerp() {
+        if (lerpDur <= 0) return;
+        long t0 = System.nanoTime() - lerpStart;
+        float k = Math.min(1f, t0 / (float) lerpDur);
+        k = k * k * (3 - 2 * k);                 // smoothstep
+        float nx = lerpFromX + (lerpToX - lerpFromX) * k;
+        float ny = lerpFromY + (lerpToY - lerpFromY) * k;
+        host.moveWindow(Math.round(nx), Math.round(ny));
+        posX = nx;
+        posY = ny;
+        if (k >= 1f) lerpDur = 0;
     }
 
     private static float clamp(float v, float lo, float hi) {
