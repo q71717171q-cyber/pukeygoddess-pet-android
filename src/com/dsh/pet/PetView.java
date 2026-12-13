@@ -102,6 +102,7 @@ public class PetView extends View implements Runnable {
     private float animSpeed = 1f;    // 动画播放倍速
     private float cut = 0f;          // 0~0.6，爬行时把下半个身子藏到边外
     private boolean exiting;
+    private boolean suppressed;      // 被"视频自动隐藏"挂起：不动、不画
 
     // ── 眩晕星星 ──
     private long dizzyUntil;
@@ -241,6 +242,24 @@ public class PetView extends View implements Runnable {
         postDelayed(new Runnable() {
             public void run() { if (after != null) after.run(); }
         }, wait);
+    }
+
+    /** 视频 App 前台时挂起她（窗口移到屏幕外，进程保持活跃，才能继续检测） */
+    public void setSuppressed(boolean on) {
+        if (suppressed == on) return;
+        suppressed = on;
+        if (!on) {
+            place();                 // 恢复时立刻摆回边上
+            invalidate();
+        }
+    }
+
+    public boolean isSuppressed() { return suppressed; }
+
+    /** 恢复显示时重新贴边 */
+    public void resumeOnEdge() {
+        if (cur == null) return;
+        place();
     }
 
     public void setSpeed(float sp) {
@@ -527,6 +546,10 @@ public class PetView extends View implements Runnable {
 
     @Override
     public void run() {
+        if (suppressed) {                 // 挂起时不推进动画/不移动
+            postOnAnimation(this);
+            return;
+        }
         long now = System.nanoTime();
         long dt = Math.min(64, Math.max(1, (now - lastTickNs) / 1_000_000L));
         lastTickNs = now;

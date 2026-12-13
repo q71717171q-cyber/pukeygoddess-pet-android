@@ -259,14 +259,14 @@ public class PetService extends Service implements PetView.Host, SensorEventList
         if (pet == null || root == null) return;
         boolean enabled = getSharedPreferences("pet", MODE_PRIVATE).getBoolean("autohide", true);
         if (!enabled) {
-            if (hiddenForVideo) { hiddenForVideo = false; root.setVisibility(View.VISIBLE); }
+            if (hiddenForVideo) { hiddenForVideo = false; pet.setSuppressed(false); pet.resumeOnEdge(); }
             return;
         }
         String pkg = currentForegroundPackage();
         boolean video = false;
         if (pkg == null) {
             // 查不到就认为不在视频里，别把她一直藏起来
-            if (hiddenForVideo) { hiddenForVideo = false; root.setVisibility(View.VISIBLE); }
+            if (hiddenForVideo) { hiddenForVideo = false; pet.setSuppressed(false); pet.resumeOnEdge(); }
             return;
         }
         if (!pkg.equals(getPackageName())) {
@@ -277,9 +277,19 @@ public class PetService extends Service implements PetView.Host, SensorEventList
         }
         if (video != hiddenForVideo) {
             hiddenForVideo = video;
-            root.setVisibility(video ? View.GONE : View.VISIBLE);
+            if (video) {
+                pet.setSuppressed(true);
+                // 把窗口挪到屏幕外：不要用 GONE，否则系统可能冻结进程，检测就停了
+                moveWindow(-wOff(), -hOff());
+            } else {
+                pet.setSuppressed(false);
+                pet.resumeOnEdge();
+            }
         }
     }
+
+    private int wOff() { return (pet != null ? pet.winW() : 600) * 3; }
+    private int hOff() { return (pet != null ? pet.winH() : 600) * 3; }
 
     private String currentForegroundPackage() {
         try {
