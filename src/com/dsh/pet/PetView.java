@@ -74,10 +74,11 @@ public class PetView extends View implements Runnable {
     private int lastWinX = Integer.MIN_VALUE, lastWinY = Integer.MIN_VALUE;
 
     private boolean crawling, dragging, falling;
-    private float vy;
-    private float downRawX, downRawY, dragOffX, dragOffY, lastRawY;
+    private float vx, vy;            // 掉落时的水平/垂直速度
+    private float spin, spinV;       // 掉落时额外旋转（翻滚感）
+    private float downRawX, downRawY, dragOffX, dragOffY, lastRawX, lastRawY;
     private long lastMoveMs;
-    private float flingVy;
+    private float flingVy, flingVx;
 
     private long lastTickNs;
     private boolean started;
@@ -343,23 +344,38 @@ public class PetView extends View implements Runnable {
         lastTickNs = now;
 
         if (falling) {
-            vy += 2800f * (dt / 1000f);
-            posY += vy * (dt / 1000f);
+            float sec = dt / 1000f;
+            vy += 2600f * sec;                       // 重力
+            posX += vx * sec;
+            posY += vy * sec;
+            spin += spinV * sec;
+            spinV *= (1f - 0.6f * sec);              // 翻滚慢慢停
+
+            int maxX = Math.max(0, host.screenW() - winW);
+            if (posX < 0) { posX = 0; vx = -vx * 0.55f; spinV = -spinV * 0.6f; }
+            else if (posX > maxX) { posX = maxX; vx = -vx * 0.55f; spinV = -spinV * 0.6f; }
+
             int bottom = host.screenH() - winH;
             if (posY >= bottom) {
                 posY = bottom;
-                vy = 0;
-                falling = false;
-                edge = 0;
-                rot = 0;
-                t = clamp(posX, 0, perimeterBottom());
-                host.moveWindow(Math.round(posX), Math.round(posY));
-                playRandomOf("shake_1", "shake_2", "shake_3");
-                afterClip = resumeCrawl;
-                postDelayed(resumeCrawl, 1200);
-            } else {
-                host.moveWindow(Math.round(posX), Math.round(posY));
+                vx *= 0.72f;                         // 落地摩擦
+                if (Math.abs(vy) > 320) {
+                    vy = -vy * 0.45f;                // 弹一下
+                    spinV *= 0.5f;
+                } else {
+                    vy = 0;
+                    falling = false;
+                    spin = 0;
+                    spinV = 0;
+                    edge = 0;
+                    rot = 0;
+                    t = clamp(posX, 0, perimeterBottom());
+                    playRandomOf("shake_1", "shake_2", "shake_3");
+                    afterClip = resumeCrawl;
+                    postDelayed(resumeCrawl, 1200);
+                }
             }
+            host.moveWindow(Math.round(posX), Math.round(posY));
             advance(dt);
         } else if (crawling && !dragging) {
             advance(dt);
@@ -470,7 +486,7 @@ public class PetView extends View implements Runnable {
                     Math.round(srcRect.right * sx), Math.round(srcRect.bottom * sy));
         }
         canvas.save();
-        canvas.rotate(rot, vw / 2f, vh / 2f);
+        canvas.rotate(rot + spin, vw / 2f, vh / 2f);
         canvas.drawBitmap(sheet, srcRect, dstRect, paint);
         canvas.restore();
     }
@@ -484,6 +500,7 @@ public class PetView extends View implements Runnable {
             case MotionEvent.ACTION_DOWN:
                 downRawX = rx;
                 downRawY = ry;
+                lastRawX = rx;
                 lastRawY = ry;
                 lastMoveMs = System.currentTimeMillis();
                 flingVy = 0;
@@ -507,6 +524,8 @@ public class PetView extends View implements Runnable {
                     long nowMs = System.currentTimeMillis();
                     long d = Math.max(1, nowMs - lastMoveMs);
                     flingVy = (ry - lastRawY) / (d / 1000f);
+                    flingVx = (rx - lastRawX) / (d / 1000f);
+                    lastRawX = rx;
                     lastRawY = ry;
                     lastMoveMs = nowMs;
                     posX = rx - dragOffX;
@@ -522,6 +541,8 @@ public class PetView extends View implements Runnable {
                     dragging = false;
                     falling = true;
                     vy = Math.max(0, Math.min(4000, flingVy));
+                    vx = Math.max(-2200, Math.min(2200, flingVx));
+                    spinV = Math.max(-500, Math.min(500, flingVx * 0.12f));
                     removeCallbacks(bounce);
                 } else {
                     onTap();
@@ -544,7 +565,10 @@ public class PetView extends View implements Runnable {
             public void run() {
                 if (!dragging && !falling) {
                     falling = true;
-                    vy = 700f;           // 被晃下来的初速度
+                    vy = -260f - rnd.nextInt(180);                       // 先往上弹一点
+                    vx = (rnd.nextBoolean() ? 1 : -1) * (280 + rnd.nextInt(420));  // 随机横向甩出
+                    spin = 0;
+                    spinV = (rnd.nextBoolean() ? 1 : -1) * (200 + rnd.nextInt(420)); // 翻滚速度
                 }
             }
         }, 160);
