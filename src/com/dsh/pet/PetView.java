@@ -54,6 +54,8 @@ public class PetView extends View implements Runnable {
     private int frame;
     private long frameAccMs;
     private boolean looping;
+    private boolean finished;          // 非循环动画已播完（保留最后一帧，别让画面空掉）
+    private Runnable afterClip;        // 播完后立刻要做的事
 
     int winW = 1, winH = 1;
     private float scale = 1f;
@@ -165,6 +167,8 @@ public class PetView extends View implements Runnable {
         frame = 0;
         frameAccMs = 0;
         looping = loop;
+        finished = false;
+        afterClip = null;
         fitWindowTo(cur);
     }
 
@@ -215,12 +219,15 @@ public class PetView extends View implements Runnable {
                 frameAccMs -= cur.dur[frame];
                 frame = (frame + 1) % cur.count;
             }
-        } else if (frameAccMs >= cur.dur[frame]) {
+        } else if (!finished && frameAccMs >= cur.dur[frame]) {
             frameAccMs = 0;
             frame++;
             if (frame >= cur.count) {
                 frame = cur.count - 1;
-                cur = null;
+                finished = true;
+                final Runnable r = afterClip;
+                afterClip = null;
+                if (r != null) post(r);
             }
         }
     }
@@ -297,9 +304,8 @@ public class PetView extends View implements Runnable {
                 host.moveWindow(Math.round(posX), Math.round(posY));
                 s = clamp(posX, 0, perimeterBottom());
                 playRandomOf("shake_1", "shake_2", "shake_3");
-                postDelayed(new Runnable() {
-                    public void run() { startCrawl(); }
-                }, 700);
+                afterClip = resumeCrawl;
+                postDelayed(resumeCrawl, 1200);
             } else {
                 host.moveWindow(Math.round(posX), Math.round(posY));
             }
@@ -449,16 +455,23 @@ public class PetView extends View implements Runnable {
     private void onTap() {
         if (!crawling || dragging || falling) return;
         removeCallbacks(bounce);
+        removeCallbacks(resumeCrawl);
         crawling = false;
         boolean ok = playRandomOf("drink_1_happy", "drink_2_happy", "drink_3_happy",
                 "drink_1_sad", "toast_1", "toast_2", "thirsty");
-        long ms = (cur != null) ? cur.totalMs() : 1200;
-        postDelayed(new Runnable() {
-            public void run() {
-                if (!crawling && !dragging && !falling) startCrawl();
-            }
-        }, ok ? ms + 120 : 800);
+        if (!ok) {
+            postDelayed(resumeCrawl, 300);
+            return;
+        }
+        afterClip = resumeCrawl;                 // 动画一播完立刻接上爬行
+        postDelayed(resumeCrawl, cur.totalMs() + 1500);   // 保险丝：万一没触发也别卡死
     }
+
+    private final Runnable resumeCrawl = new Runnable() {
+        public void run() {
+            if (!crawling && !dragging && !falling) startCrawl();
+        }
+    };
 
     private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
