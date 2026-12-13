@@ -36,6 +36,7 @@ public class PetService extends Service implements PetView.Host, SensorEventList
     private SensorManager sensors;
     private boolean exiting;
     private boolean hiddenForVideo;
+    private boolean offscreenMove;      // 允许把窗口挪到屏外（绕过夹取）
     private android.os.Handler poller;
     private final Runnable pollTask = new Runnable() {
         public void run() {
@@ -280,7 +281,9 @@ public class PetService extends Service implements PetView.Host, SensorEventList
             if (video) {
                 pet.setSuppressed(true);
                 // 把窗口挪到屏幕外：不要用 GONE，否则系统可能冻结进程，检测就停了
+                offscreenMove = true;
                 moveWindow(-wOff(), -hOff());
+                offscreenMove = false;
             } else {
                 pet.setSuppressed(false);
                 pet.resumeOnEdge();
@@ -343,6 +346,12 @@ public class PetService extends Service implements PetView.Host, SensorEventList
     @Override
     public void moveWindow(int x, int y) {
         if (lp == null) return;
+        if (offscreenMove) {                     // 视频隐藏：直接挪出屏外，不夹取
+            lp.x = x;
+            lp.y = y;
+            try { wm.updateViewLayout(root, lp); } catch (Exception ignored) { }
+            return;
+        }
         if (lp.x == x && lp.y == y) return;      // 没变就不重建布局
         int w = lp.width > 0 ? lp.width : pet.winW();
         int h = lp.height > 0 ? lp.height : pet.winH();
