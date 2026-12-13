@@ -45,6 +45,8 @@ public class PetView extends View implements Runnable {
     private final Rect srcRect = new Rect();
     private final RectF dstRect = new RectF();
     private final Random rnd = new Random();
+    /** 爬行时的动画（大头照太显眼）按这个系数缩小，交互动画保持正常大小 */
+    private final Map<String, Float> clipScale = new LinkedHashMap<>();
     private final Host host;
 
     private Clip cur;
@@ -54,7 +56,7 @@ public class PetView extends View implements Runnable {
 
     int winW = 1, winH = 1;
     private float scale = 1f;
-    private float heightFraction = 0.18f;
+    private float widthFraction = 0.16f;   // 角色宽度占屏幕宽度的比例
     private float speed = 120f;
 
     private float s;                 // 周长参数
@@ -115,7 +117,11 @@ public class PetView extends View implements Runnable {
                 maxW = Math.max(maxW, fw);
                 maxH = Math.max(maxH, fh);
             }
-            scale = (host.screenH() * heightFraction) / Math.max(1, maxH);
+            float[] crawl = {0.62f, 0.62f, 0.62f, 0.62f, 0.62f, 0.62f};
+            String[] crawlIds = {"idle", "jump_1", "jump_2", "shake_1", "shake_2", "shake_3"};
+            for (int i = 0; i < crawlIds.length && i < crawl.length; i++) clipScale.put(crawlIds[i], crawl[i]);
+
+            scale = (host.screenW() * widthFraction) / Math.max(1, maxW);
             scale = Math.max(0.08f, Math.min(2.0f, scale));
             // 窗口取正方形：旋转 90° 后雪碧图不会被裁掉，脚也正好贴住边
             int side = Math.max(maxW, maxH);
@@ -126,8 +132,8 @@ public class PetView extends View implements Runnable {
         }
     }
 
-    public void setHeightFraction(float f) {
-        heightFraction = Math.max(0.08f, Math.min(0.40f, f));
+    public void setWidthFraction(float f) {
+        widthFraction = Math.max(0.05f, Math.min(0.45f, f));
     }
 
     public void setSpeed(float sp) {
@@ -335,8 +341,10 @@ public class PetView extends View implements Runnable {
         if (cur == null || cur.sheet == null) return;
         cur.frameRect(frame, srcRect);
 
-        float dw = cur.fw * scale;
-        float dh = cur.fh * scale;
+        Float f = clipScale.get(cur.id);
+        float k = (f == null) ? 1f : f;
+        float dw = cur.fw * scale * k;
+        float dh = cur.fh * scale * k;
         float left = (winW - dw) / 2f;
         float top = winH - dh;
         dstRect.set(left, top, left + dw, top + dh);

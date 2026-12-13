@@ -40,11 +40,15 @@ public class PetService extends Service implements PetView.Host {
         screenH = dm.heightPixels;
 
         SharedPreferences sp = getSharedPreferences("pet", MODE_PRIVATE);
-        float scale = sp.getFloat("scale", 0.22f);   // 相对屏幕高度
+        float scale = sp.getFloat("scale", 0.16f);   // 相对屏幕宽度
+        if (scale < 0.10f) {           // 1.1 之前是按高度存的（常见 0.08），升级后自动抬到 16%
+            scale = 0.16f;
+            sp.edit().putFloat("scale", scale).apply();
+        }
         float speed = sp.getFloat("speed", 120f);
 
         pet = new PetView(this, this);
-        pet.setHeightFraction(scale);
+        pet.setWidthFraction(scale);
         pet.setSpeed(speed);
         pet.load();
 

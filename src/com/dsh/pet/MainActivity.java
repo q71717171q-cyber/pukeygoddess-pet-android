@@ -50,8 +50,8 @@ public class MainActivity extends Activity {
         sizeLabel.setTextSize(14);
         root.addView(sizeLabel, new LinearLayout.LayoutParams(-1, -2));
         SeekBar size = new SeekBar(this);
-        size.setMax(32);                       // 0.08 ~ 0.40
-        size.setProgress(Math.round((sp.getFloat("scale", 0.18f) - 0.08f) * 100));
+        size.setMax(40);                       // 0.05 ~ 0.45
+        size.setProgress(Math.round((sp.getFloat("scale", 0.16f) - 0.05f) * 100));
         root.addView(size, new LinearLayout.LayoutParams(-1, -2));
 
         speedLabel = new TextView(this);
@@ -98,9 +98,9 @@ public class MainActivity extends Activity {
 
         size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar sb, int p, boolean u) {
-                float f = 0.08f + p / 100f;
+                float f = 0.05f + p / 100f;
                 sp.edit().putFloat("scale", f).apply();
-                sizeLabel.setText(String.format("大小：角色约占屏幕高度 %.0f%%", f * 100));
+                sizeLabel.setText(String.format("大小：角色约占屏幕宽度 %.0f%%", f * 100));
             }
             public void onStartTrackingTouch(SeekBar sb) { }
             public void onStopTrackingTouch(SeekBar sb) { }
@@ -115,7 +115,7 @@ public class MainActivity extends Activity {
             public void onStopTrackingTouch(SeekBar sb) { }
         });
 
-        sizeLabel.setText(String.format("大小：角色约占屏幕高度 %.0f%%", sp.getFloat("scale", 0.18f) * 100));
+        sizeLabel.setText(String.format("大小：角色约占屏幕宽度 %.0f%%", sp.getFloat("scale", 0.16f) * 100));
         speedLabel.setText(String.format("爬行速度：%.0f px/s", sp.getFloat("speed", 120f)));
 
         if (Build.VERSION.SDK_INT >= 33
