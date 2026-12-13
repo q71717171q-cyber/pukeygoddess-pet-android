@@ -105,6 +105,19 @@ public class MainActivity extends Activity {
         });
         root.addView(bg, new LinearLayout.LayoutParams(-1, -2));
 
+        Button usage = new Button(this);
+        usage.setText("授予「使用情况访问」权限（全屏自动隐藏要用）");
+        usage.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "请到设置里手动开启", Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+        root.addView(usage, new LinearLayout.LayoutParams(-1, -2));
+
         Button perm = new Button(this);
         perm.setText("打开「显示在其他应用上层」权限");
         perm.setOnClickListener(new View.OnClickListener() {
@@ -149,6 +162,17 @@ public class MainActivity extends Activity {
 
         sizeLabel.setText(String.format("大小：角色约占屏幕宽度 %.0f%%", sp.getFloat("scale", 0.16f) * 100));
         speedLabel.setText(String.format("爬行速度：%.0f px/s", sp.getFloat("speed", 120f)));
+
+        // 全屏自动隐藏开关
+        android.widget.CheckBox autoHide = new android.widget.CheckBox(this);
+        autoHide.setText("打开视频软件时自动隐藏她");
+        autoHide.setChecked(sp.getBoolean("autohide", true));
+        autoHide.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(android.widget.CompoundButton cb, boolean checked) {
+                sp.edit().putBoolean("autohide", checked).apply();
+            }
+        });
+        root.addView(autoHide, new LinearLayout.LayoutParams(-1, -2));
 
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {

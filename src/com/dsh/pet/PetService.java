@@ -35,6 +35,21 @@ public class PetService extends Service implements PetView.Host, SensorEventList
     private int screenW, screenH;
     private SensorManager sensors;
     private boolean exiting;
+    private boolean hiddenForVideo;
+    private android.os.Handler poller;
+    private final Runnable pollTask = new Runnable() {
+        public void run() {
+            try { checkForeground(); } catch (Throwable ignored) { }
+            if (poller != null) poller.postDelayed(this, 2000);
+        }
+    };
+
+    /** 常见视频/直播 App 的包名关键字 */
+    private static final String[] VIDEO_HINTS = {
+            "douyin", "aweme", "kuaishou", "gifshow", "bilibili", "bili",
+            "iqiyi", "qiyi", "youku", "tudou", "qqvideo", "tencentvideo", "mgtv",
+            "sohu", "le", "letv", "pptv", "migu", "youtube", "netflix", "vk", "video", "player"
+    };
     private long lastShakeAt;
     private int shakeCount;
 
@@ -89,6 +104,11 @@ public class PetService extends Service implements PetView.Host, SensorEventList
         wm.addView(root, lp);
 
         pet.start();
+
+        if (poller == null) {
+            poller = new android.os.Handler(getMainLooper());
+            poller.postDelayed(pollTask, 1500);
+        }
 
         sensors = (SensorManager) getSystemService(SENSOR_SERVICE);
         if (sensors != null) {
@@ -234,8 +254,52 @@ public class PetService extends Service implements PetView.Host, SensorEventList
     @Override
     public void onAccuracyChanged(Sensor sensor, int accuracy) { }
 
+    /** 看前台是不是视频类 App，是就把她藏起来（不动服务，只改可见性） */
+    private void checkForeground() {
+        if (pet == null || root == null) return;
+        boolean enabled = getSharedPreferences("pet", MODE_PRIVATE).getBoolean("autohide", true);
+        if (!enabled) {
+            if (hiddenForVideo) { hiddenForVideo = false; root.setVisibility(View.VISIBLE); }
+            return;
+        }
+        String pkg = currentForegroundPackage();
+        boolean video = false;
+        if (pkg != null && !pkg.equals(getPackageName())) {
+            String low = pkg.toLowerCase();
+            for (String hint : VIDEO_HINTS) {
+                if (low.contains(hint)) { video = true; break; }
+            }
+        }
+        if (video != hiddenForVideo) {
+            hiddenForVideo = video;
+            root.setVisibility(video ? View.GONE : View.VISIBLE);
+        }
+    }
+
+    private String currentForegroundPackage() {
+        try {
+            android.app.usage.UsageStatsManager usm =
+                    (android.app.usage.UsageStatsManager) getSystemService(USAGE_STATS_SERVICE);
+            if (usm == null) return null;
+            long now = System.currentTimeMillis();
+            android.app.usage.UsageEvents ev = usm.queryEvents(now - 8000, now);
+            android.app.usage.UsageEvents.Event e = new android.app.usage.UsageEvents.Event();
+            String last = null;
+            while (ev != null && ev.hasNextEvent()) {
+                ev.getNextEvent(e);
+                if (e.getEventType() == android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                    last = e.getPackageName();
+                }
+            }
+            return last;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     @Override
     public void onDestroy() {
+        if (poller != null) { poller.removeCallbacksAndMessages(null); poller = null; }
         if (sensors != null) {
             try { sensors.unregisterListener(this); } catch (Exception ignored) { }
         }
