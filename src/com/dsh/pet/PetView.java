@@ -529,36 +529,36 @@ public class PetView extends View implements Runnable {
 
         if (falling) {
             float sec = dt / 1000f;
-            vy += 2600f * sec;                       // 重力
+            vy += 2200f * sec;                        // 原版重力 2200
+            vx *= Math.pow(0.70f, sec);               // 原版空气阻力： velX *= 0.70^dt
             posX += vx * sec;
             posY += vy * sec;
             spin += spinV * sec;
-            spinV *= (1f - 0.6f * sec);              // 翻滚慢慢停
 
             int maxX = Math.max(0, host.screenW() - winW);
-            if (posX < 0) { posX = 0; vx = -vx * 0.55f; spinV = -spinV * 0.6f; }
-            else if (posX > maxX) { posX = maxX; vx = -vx * 0.55f; spinV = -spinV * 0.6f; }
+            if (posX < 0) { posX = 0; vx = Math.abs(vx) * 0.62f; spinV = -spinV * 0.85f; }
+            else if (posX > maxX) { posX = maxX; vx = -Math.abs(vx) * 0.62f; spinV = -spinV * 0.85f; }
+
+            // 被扔到屏幕上方：天花板反弹（原版 0.48）
+            if (posY < 0) {
+                posY = 0;
+                if (vy < 0) vy = Math.abs(vy) * 0.48f;
+            }
 
             int bottom = host.screenH() - winH;
             if (posY >= bottom) {
                 posY = bottom;
-                vx *= 0.72f;                         // 落地摩擦
-                if (Math.abs(vy) > 320) {
-                    vy = -vy * 0.45f;                // 弹一下
-                    spinV *= 0.5f;
-                } else {
-                    vy = 0;
-                    falling = false;
-                    spin = 0;
-                    spinV = 0;
-                    edge = 0;
-                    rot = 0;
-                    t = clamp(posX, 0, perimeterBottom());
-                    playRandomOf("shake_1", "shake_2", "shake_3");
-                    dizzyUntil = System.currentTimeMillis() + 1600;   // 眩晕星星
-                    afterClip = resumeCrawl;
-                    postDelayed(resumeCrawl, 1200);
-                }
+                // 原版：落地直接进入眩晕（不弹跳）
+                vy = 0; vx = 0;
+                falling = false;
+                spin = 0; spinV = 0;
+                edge = 0;
+                rot = 0;
+                t = clamp(posX, 0, perimeterBottom());
+                playRandomOf("shake_1", "shake_2", "shake_3");
+                dizzyUntil = System.currentTimeMillis() + 1600;
+                afterClip = resumeCrawl;
+                postDelayed(resumeCrawl, 1200);
             }
             host.moveWindow(Math.round(posX), Math.round(posY));
             advance(dt);
@@ -640,6 +640,19 @@ public class PetView extends View implements Runnable {
             winH = h;
             host.resizeWindow(w, h);
         }
+    }
+
+    /** 松手时离哪条边最近（用于轻放吸附） */
+    private int nearestEdge() {
+        float dTop = posY;
+        float dBottom = host.screenH() - winH - posY;
+        float dLeft = posX;
+        float dRight = host.screenW() - winW - posX;
+        float best = Math.min(Math.min(dTop, dBottom), Math.min(dLeft, dRight));
+        if (best == dTop) return 2;
+        if (best == dBottom) return 0;
+        if (best == dLeft) return 3;
+        return 1;
     }
 
     private static float clamp(float v, float lo, float hi) {
@@ -775,7 +788,6 @@ public class PetView extends View implements Runnable {
             case MotionEvent.ACTION_CANCEL: {
                 if (dragging) {
                     dragging = false;
-                    falling = true;
                     float upVx = flingVx, upVy = flingVy;
                     if (vt != null) {
                         vt.addMovement(e);
@@ -785,10 +797,27 @@ public class PetView extends View implements Runnable {
                         vt.recycle();
                         vt = null;
                     }
-                    // 甩出去：横向保留原方向，纵向以系统采样为准（向上扔也能飞起来）
-                    vx = Math.max(-2600, Math.min(2600, upVx));
-                    vy = Math.max(-2600, Math.min(4000, upVy));
-                    spinV = Math.max(-620, Math.min(620, upVx * 0.14f));
+                    // 原版数值：横向 ±2350、纵向 -1950~1450，速度 < 300 视为“轻放”
+                    float tvx = Math.max(-2350f, Math.min(2350f, upVx * 1.05f));
+                    float tvy = Math.max(-1950f, Math.min(1450f, upVy * 1.05f));
+                    boolean flick = Math.hypot(tvx, tvy) >= 300f;
+
+                    if (!flick) {
+                        // 轻放：吸附回最近的边，继续爬
+                        falling = false;
+                        vy = 0; vx = 0; spin = 0; spinV = 0;
+                        edge = nearestEdge();
+                        t = clamp(edge == 0 || edge == 2 ? posX : posY, 0, edgeLen());
+                        startCrawl();
+                        invalidate();
+                        return true;
+                    }
+                    falling = true;
+                    vx = tvx;
+                    vy = tvy;
+                    // 翻滚：方向跟横向速度一致，幅度 380~960°/s
+                    int sign = Math.abs(tvx) > 60 ? (tvx > 0 ? 1 : -1) : (dir >= 0 ? -1 : 1);
+                    spinV = sign * Math.min(960f, Math.max(380f, 380f + Math.abs(tvx) * 0.45f));
                     removeCallbacks(bounce);
                 } else {
                     onTap();
