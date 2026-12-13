@@ -191,19 +191,27 @@ public class MainActivity extends Activity {
         return String.format("偷瞄模式：裁掉下半身 %.0f%%（越大人越藏）", f * 100);
     }
 
-    /** 把 pet.log 显示出来（方便截图反馈） */
+    /** 把 Download/pet.log 显示出来（方便截图反馈） */
     private void showLog() {
         StringBuilder sb = new StringBuilder();
         try {
-            java.io.File f = new java.io.File(getExternalFilesDir(null), "pet.log");
-            if (!f.exists()) {
-                sb.append("还没有日志。\n先让她出来，再划掉一次试试。");
-            } else {
-                java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(f));
-                String line;
-                while ((line = r.readLine()) != null) sb.append(line).append('\n');
-                r.close();
-                if (sb.length() == 0) sb.append("日志是空的");
+            android.net.Uri dir = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+            try (android.database.Cursor c = getContentResolver().query(dir,
+                    new String[]{"_id", "_display_name"}, null, null, null)) {
+                boolean found = false;
+                while (c != null && c.moveToNext()) {
+                    String name = c.getString(1);
+                    if (name == null || !name.startsWith("pet.log")) continue;
+                    found = true;
+                    android.net.Uri u = android.content.ContentUris.withAppendedId(dir, c.getLong(0));
+                    try (java.io.InputStream in = getContentResolver().openInputStream(u)) {
+                        java.io.BufferedReader r = new java.io.BufferedReader(
+                                new java.io.InputStreamReader(in, "UTF-8"));
+                        String line;
+                        while ((line = r.readLine()) != null) sb.append(line).append('\n');
+                    }
+                }
+                if (!found) sb.append("还没有日志。\n先让她出来，再划掉一次试试。");
             }
         } catch (Exception e) {
             sb.append("读日志失败：").append(e);
@@ -218,7 +226,7 @@ public class MainActivity extends Activity {
         tv.setPadding(pad, pad, pad, pad);
         sv.addView(tv);
         new android.app.AlertDialog.Builder(this)
-                .setTitle("诊断日志")
+                .setTitle("诊断日志（Download/pet.log）")
                 .setView(sv)
                 .setPositiveButton("好", null)
                 .show();

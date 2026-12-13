@@ -38,17 +38,48 @@ public class PetService extends Service implements PetView.Host, SensorEventList
     @Override
     public IBinder onBind(Intent intent) { return null; }
 
-    /** 写一行日志到 内部存储/Android/data/com.dsh.pet/files/pet.log（诊断用） */
+    /** 诊断日志：写进「内部存储/Download/pet.log」，你直接用文件管理器就能看 */
+    private static final StringBuilder LOG_BUF = new StringBuilder();
+
     private void log(String msg) {
+        String line = new java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
+                .format(new java.util.Date()) + "  " + msg + "\n";
+        synchronized (LOG_BUF) {
+            LOG_BUF.append(line);
+            if (LOG_BUF.length() > 16000) LOG_BUF.delete(0, LOG_BUF.length() - 16000);
+            writeLogToDownload(LOG_BUF.toString());
+        }
+    }
+
+    private void writeLogToDownload(String text) {
         try {
-            java.io.File dir = getExternalFilesDir(null);
-            if (dir == null) return;
-            if (!dir.exists()) dir.mkdirs();
-            String line = new java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
-                    .format(new java.util.Date()) + "  " + msg + "\n";
-            java.io.FileWriter fw = new java.io.FileWriter(new java.io.File(dir, "pet.log"), true);
-            fw.write(line);
-            fw.close();
+            android.content.ContentResolver cr = getContentResolver();
+            android.net.Uri dir = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+            // 先删掉旧的 pet.log（只能删自己写的）
+            try (android.database.Cursor c = cr.query(dir, new String[]{"_id", "_display_name"},
+                    null, null, null)) {
+                if (c != null) {
+                    while (c.moveToNext()) {
+                        String name = c.getString(1);
+                        if (name != null && name.startsWith("pet.log")) {
+                            try { cr.delete(android.content.ContentUris.withAppendedId(dir, c.getLong(0)), null, null); }
+                            catch (Exception ignored) { }
+                        }
+                    }
+                }
+            }
+            android.content.ContentValues v = new android.content.ContentValues();
+            v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "pet.log");
+            v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/plain");
+            v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
+                    android.os.Environment.DIRECTORY_DOWNLOADS);
+            android.net.Uri uri = cr.insert(dir, v);
+            if (uri == null) return;
+            java.io.OutputStream os = cr.openOutputStream(uri, "w");
+            if (os != null) {
+                os.write(text.getBytes("UTF-8"));
+                os.close();
+            }
         } catch (Throwable ignored) { }
     }
 
