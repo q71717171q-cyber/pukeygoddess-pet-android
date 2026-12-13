@@ -309,9 +309,8 @@ public class PetView extends View implements Runnable {
         // 爬行态（idle/jump/shake）共用同一个窗口尺寸：切来切去也不动窗口，观感才顺
         Clip sized = (crawlClips.contains(c.id) && clips.containsKey("idle")) ? clips.get("idle") : c;
         float rw = clipW(sized), rh = clipH(sized);
-        boolean sideways = (rot == 90 || rot == 270);
-        int w = Math.max(1, Math.round(sideways ? rh : rw));
-        int h = Math.max(1, Math.round(sideways ? rw : rh));
+        int side = Math.max(1, Math.round(Math.max(rw, rh)));
+        int w = side, h = side;          // 正方形：旋转 90° 不用改宽高
         if (w == winW && h == winH) return;
         winW = w;
         winH = h;
@@ -651,19 +650,8 @@ public class PetView extends View implements Runnable {
 
     /** 朝向变化时把窗口宽高换过来（精灵转 90° 后宽高互换）。 */
     private void applyRotation(int newRot) {
-        if (newRot == rot) return;
+        // 窗口是正方形，旋转不用改宽高 —— 换边时位置天然连续，不会瞬移
         rot = newRot;
-        Clip ref = sizeRef();
-        if (ref == null) return;
-        float rw = clipW(ref), rh = clipH(ref);
-        boolean sideways = (rot == 90 || rot == 270);
-        int w = Math.max(1, Math.round(sideways ? rh : rw));
-        int h = Math.max(1, Math.round(sideways ? rw : rh));
-        if (w != winW || h != winH) {
-            winW = w;
-            winH = h;
-            host.resizeWindow(w, h);
-        }
     }
 
     /** 换边时把窗口位置从旧点滑到新点 */
