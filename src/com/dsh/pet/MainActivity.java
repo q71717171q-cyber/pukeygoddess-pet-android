@@ -105,13 +105,6 @@ public class MainActivity extends Activity {
         });
         root.addView(bg, new LinearLayout.LayoutParams(-1, -2));
 
-        Button diag = new Button(this);
-        diag.setText("查看诊断日志");
-        diag.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { showLog(); }
-        });
-        root.addView(diag, new LinearLayout.LayoutParams(-1, -2));
-
         Button perm = new Button(this);
         perm.setText("打开「显示在其他应用上层」权限");
         perm.setOnClickListener(new View.OnClickListener() {
@@ -189,47 +182,6 @@ public class MainActivity extends Activity {
     private String cutText(float f) {
         if (f < 0.02f) return "偷瞄模式：关（整个人都露出来）";
         return String.format("偷瞄模式：裁掉下半身 %.0f%%（越大人越藏）", f * 100);
-    }
-
-    /** 把 Download/pet.log 显示出来（方便截图反馈） */
-    private void showLog() {
-        StringBuilder sb = new StringBuilder();
-        try {
-            android.net.Uri dir = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
-            try (android.database.Cursor c = getContentResolver().query(dir,
-                    new String[]{"_id", "_display_name"}, null, null, null)) {
-                boolean found = false;
-                while (c != null && c.moveToNext()) {
-                    String name = c.getString(1);
-                    if (name == null || !name.startsWith("pet.log")) continue;
-                    found = true;
-                    android.net.Uri u = android.content.ContentUris.withAppendedId(dir, c.getLong(0));
-                    try (java.io.InputStream in = getContentResolver().openInputStream(u)) {
-                        java.io.BufferedReader r = new java.io.BufferedReader(
-                                new java.io.InputStreamReader(in, "UTF-8"));
-                        String line;
-                        while ((line = r.readLine()) != null) sb.append(line).append('\n');
-                    }
-                }
-                if (!found) sb.append("还没有日志。\n先让她出来，再划掉一次试试。");
-            }
-        } catch (Exception e) {
-            sb.append("读日志失败：").append(e);
-        }
-        android.widget.ScrollView sv = new android.widget.ScrollView(this);
-        TextView tv = new TextView(this);
-        tv.setText(sb.toString());
-        tv.setTextSize(12);
-        tv.setTypeface(android.graphics.Typeface.MONOSPACE);
-        tv.setTextIsSelectable(true);
-        int pad = dp(12);
-        tv.setPadding(pad, pad, pad, pad);
-        sv.addView(tv);
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("诊断日志（Download/pet.log）")
-                .setView(sv)
-                .setPositiveButton("好", null)
-                .show();
     }
 
     /** 申请「忽略电池优化」，让划掉任务/息屏后不容易被杀 */

@@ -38,51 +38,6 @@ public class PetService extends Service implements PetView.Host, SensorEventList
     @Override
     public IBinder onBind(Intent intent) { return null; }
 
-    /** 诊断日志：写进「内部存储/Download/pet.log」，你直接用文件管理器就能看 */
-    private static final StringBuilder LOG_BUF = new StringBuilder();
-
-    private void log(String msg) {
-        String line = new java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
-                .format(new java.util.Date()) + "  " + msg + "\n";
-        synchronized (LOG_BUF) {
-            LOG_BUF.append(line);
-            if (LOG_BUF.length() > 16000) LOG_BUF.delete(0, LOG_BUF.length() - 16000);
-            writeLogToDownload(LOG_BUF.toString());
-        }
-    }
-
-    private void writeLogToDownload(String text) {
-        try {
-            android.content.ContentResolver cr = getContentResolver();
-            android.net.Uri dir = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
-            // 先删掉旧的 pet.log（只能删自己写的）
-            try (android.database.Cursor c = cr.query(dir, new String[]{"_id", "_display_name"},
-                    null, null, null)) {
-                if (c != null) {
-                    while (c.moveToNext()) {
-                        String name = c.getString(1);
-                        if (name != null && name.startsWith("pet.log")) {
-                            try { cr.delete(android.content.ContentUris.withAppendedId(dir, c.getLong(0)), null, null); }
-                            catch (Exception ignored) { }
-                        }
-                    }
-                }
-            }
-            android.content.ContentValues v = new android.content.ContentValues();
-            v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "pet.log");
-            v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/plain");
-            v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
-                    android.os.Environment.DIRECTORY_DOWNLOADS);
-            android.net.Uri uri = cr.insert(dir, v);
-            if (uri == null) return;
-            java.io.OutputStream os = cr.openOutputStream(uri, "w");
-            if (os != null) {
-                os.write(text.getBytes("UTF-8"));
-                os.close();
-            }
-        } catch (Throwable ignored) { }
-    }
-
     @Override
     public void onCreate() {
         super.onCreate();
@@ -92,7 +47,6 @@ public class PetService extends Service implements PetView.Host, SensorEventList
         wm.getDefaultDisplay().getRealMetrics(dm);
         screenW = dm.widthPixels;
         screenH = dm.heightPixels;
-        log("service created");
     }
 
     /** 真正把宠物挂到屏幕上；只有「让她出来」才会走这里 */
@@ -132,7 +86,6 @@ public class PetService extends Service implements PetView.Host, SensorEventList
         wm.addView(root, lp);
 
         pet.start();
-        log("service start (pet shown)");
 
         sensors = (SensorManager) getSystemService(SENSOR_SERVICE);
         if (sensors != null) {
@@ -164,7 +117,6 @@ public class PetService extends Service implements PetView.Host, SensorEventList
 
         // 「收起」但宠物还没出来：什么都不做，直接结束（别再播一遍退场）
         if ((ACTION_STOP.equals(action) || ACTION_TASK_SWIPED.equals(action)) && pet == null) {
-            log("stop ignored: pet not shown");
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -174,11 +126,10 @@ public class PetService extends Service implements PetView.Host, SensorEventList
         }
 
         if (intent != null && ACTION_TASK_SWIPED.equals(intent.getAction()) && !exiting) {
-            log("ACTION_TASK_SWIPED");
             exiting = true;
             if (pet != null) {
                 pet.playExit(new Runnable() {
-                    public void run() { log("exit anim done (swiped)"); stopSelf(); }
+                    public void run() { stopSelf(); }
                 }, true);
             } else {
                 stopSelf();
@@ -203,12 +154,11 @@ public class PetService extends Service implements PetView.Host, SensorEventList
     /** 从最近任务里划掉时，也先播完退场动画再走 */
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        log("onTaskRemoved, exiting=" + exiting);
         if (!exiting) {
             exiting = true;
             if (pet != null) {
                 pet.playExit(new Runnable() {
-                    public void run() { log("exit anim done"); stopSelf(); }
+                    public void run() { stopSelf(); }
                 }, true);                 // 划掉任务：2 倍速赶在进程被杀前播完
             } else {
                 stopSelf();
@@ -243,7 +193,6 @@ public class PetService extends Service implements PetView.Host, SensorEventList
 
     @Override
     public void onDestroy() {
-        log("service destroy");
         if (sensors != null) {
             try { sensors.unregisterListener(this); } catch (Exception ignored) { }
         }
