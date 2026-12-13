@@ -93,6 +93,7 @@ public class PetView extends View implements Runnable {
     private long wormUntil, nextWormCheck;
 
     // ── 底部裁切（偷瞄） / 退场 ──
+    private float animSpeed = 1f;    // 动画播放倍速
     private float cut = 0f;          // 0~0.6，爬行时把下半个身子藏到边外
     private boolean exiting;
 
@@ -190,8 +191,16 @@ public class PetView extends View implements Runnable {
         cut = Math.max(0f, Math.min(0.6f, c));
     }
 
-    /** 播退场动画，播完回调（用于收起来） */
+    /** 播退场动画，播完回调（fast=划掉任务时用，2 倍速赶时间） */
     public void playExit(final Runnable after) {
+        playExit(after, false);
+    }
+
+    public void playExit(final Runnable after, boolean fast) {
+        animSpeed = fast ? 2.2f : 1f;
+        final long wait = clips.containsKey("shutdown")
+                ? Math.round(clips.get("shutdown").totalMs() / (fast ? 2.2f : 1f)) + 600
+                : 600;
         exiting = true;
         crawling = false;
         dragging = false;
@@ -207,7 +216,7 @@ public class PetView extends View implements Runnable {
         afterClip = after;
         postDelayed(new Runnable() {
             public void run() { if (after != null) after.run(); }
-        }, clips.get("shutdown").totalMs() + 800);
+        }, wait);
     }
 
     public void setSpeed(float sp) {
@@ -313,6 +322,7 @@ public class PetView extends View implements Runnable {
 
     private void advance(long dtMs) {
         if (cur == null) return;
+        dtMs = Math.round(dtMs * animSpeed);
         frameAccMs += dtMs;
         if (looping) {
             while (frameAccMs >= cur.dur[frame]) {

@@ -37,6 +37,20 @@ public class PetService extends Service implements PetView.Host, SensorEventList
     @Override
     public IBinder onBind(Intent intent) { return null; }
 
+    /** 写一行日志到 内部存储/Android/data/com.dsh.pet/files/pet.log（诊断用） */
+    private void log(String msg) {
+        try {
+            java.io.File dir = getExternalFilesDir(null);
+            if (dir == null) return;
+            if (!dir.exists()) dir.mkdirs();
+            String line = new java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
+                    .format(new java.util.Date()) + "  " + msg + "\n";
+            java.io.FileWriter fw = new java.io.FileWriter(new java.io.File(dir, "pet.log"), true);
+            fw.write(line);
+            fw.close();
+        } catch (Throwable ignored) { }
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -80,6 +94,7 @@ public class PetService extends Service implements PetView.Host, SensorEventList
         wm.addView(root, lp);
 
         pet.start();
+        log("service start");
 
         // 摇一摇：加速度传感器（不需要权限）
         sensors = (SensorManager) getSystemService(SENSOR_SERVICE);
@@ -124,19 +139,20 @@ public class PetService extends Service implements PetView.Host, SensorEventList
     /** 从最近任务里划掉时，也先播完退场动画再走 */
     @Override
     public void onTaskRemoved(Intent rootIntent) {
+        log("onTaskRemoved, exiting=" + exiting);
         if (!exiting) {
             exiting = true;
             if (pet != null) {
                 pet.playExit(new Runnable() {
-                    public void run() { stopSelf(); }
-                });
+                    public void run() { log("exit anim done"); stopSelf(); }
+                }, true);                 // 划掉任务：2 倍速赶在进程被杀前播完
             } else {
                 stopSelf();
             }
-            // 保险：系统可能很快就回收进程，最多等 4.5 秒
+            // 保险：系统可能很快就回收进程，最多等 2.5 秒
             new android.os.Handler(getMainLooper()).postDelayed(new Runnable() {
                 public void run() { stopSelf(); }
-            }, 4500);
+            }, 2500);
         }
         super.onTaskRemoved(rootIntent);
     }
@@ -163,6 +179,7 @@ public class PetService extends Service implements PetView.Host, SensorEventList
 
     @Override
     public void onDestroy() {
+        log("service destroy");
         if (sensors != null) {
             try { sensors.unregisterListener(this); } catch (Exception ignored) { }
         }
